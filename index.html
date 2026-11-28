@@ -578,7 +578,7 @@
 
   <!-- FENETRE MODALE ZOOMEE D'EDITION D'UNE TACHE (CONFORT LECTURE & CORRECTION NOTES) -->
   <div id="activity-editor-modal" style="z-index: 1200;" class="no-print hidden fixed inset-0 bg-slate-950/92 backdrop-blur-sm overflow-y-auto p-2.5 sm:p-4" onclick="if(event.target===this) closeActivityEditorModal()">
-    <div id="activity-editor-modal-content" class="bg-slate-900 border-2 border-amber-500/60 rounded-2xl max-w-lg w-full mx-auto my-1 shadow-2xl overflow-hidden"></div>
+    <div id="activity-editor-modal-content" class="bg-slate-900 border-2 border-amber-500/60 rounded-2xl max-w-lg w-full mx-auto my-1 shadow-2xl"></div>
   </div>
 
   <!-- BARRE SUPERIEURE MOBILE UNIFIEE AVEC LES 2 ONGLETS (RAILSYNTHESE | RAILVIGIE) -->
@@ -2945,6 +2945,31 @@
       if (modal) modal.scrollTop = 0;
     }
 
+    function formatActivityContextRow(act, positionLabel, directionArrow) {
+      if (!act) {
+        const emptyText = directionArrow === "up" ? "D&eacute;but de la prestation (aucune t&acirc;che au-dessus)" : "Fin de la prestation (aucune t&acirc;che en dessous)";
+        return '<div class="px-3.5 py-2 bg-slate-950/90 text-[11px] font-mono text-slate-500 italic flex items-center justify-between gap-2">' +
+          '<span>' + (directionArrow === "up" ? "&uarr; " : "&darr; ") + emptyText + '</span>' +
+        '</div>';
+      }
+      const isLeg = act.type === "LEG";
+      const line = ((act.trainNo ? act.trainNo + " " : "") + act.type + " " + act.location).trim() || "T\u00e2che";
+      const planned = escapeHtml(act.startTime || "--:--") + (act.endTime && act.type !== "LEASE" ? " &rarr; " + escapeHtml(act.endTime) : "");
+      const hasReal = Boolean((act.realStartTime && act.realStartTime.trim() !== "") || (act.realEndTime && act.realEndTime.trim() !== ""));
+      const real = hasReal
+        ? ' <span class="text-sky-400">(' + escapeHtml(act.realStartTime || "--:--") + (act.type !== "LEASE" ? "&rarr;" + escapeHtml(act.realEndTime || "--:--") : "") + ')</span>'
+        : "";
+      const tagColor = directionArrow === "up" ? "text-amber-300/90" : "text-sky-300/90";
+      const arrowChar = directionArrow === "up" ? "&#9650;" : "&#9660;";
+      return '<div class="px-3.5 py-2 bg-slate-950/95 flex items-center justify-between gap-2 font-mono text-[11px]">' +
+        '<div class="flex items-center gap-1.5 min-w-0">' +
+          '<span class="' + tagColor + ' font-bold shrink-0">' + arrowChar + ' ' + positionLabel + ' :</span>' +
+          '<span class="font-bold truncate ' + (isLeg ? "text-amber-400" : "text-emerald-400") + '">' + escapeHtml(line) + '</span>' +
+        '</div>' +
+        '<span class="text-slate-300 shrink-0">' + planned + real + '</span>' +
+      '</div>';
+    }
+
     function renderActivityEditorModal() {
       const modal = document.getElementById("activity-editor-modal");
       const content = document.getElementById("activity-editor-modal-content");
@@ -2958,7 +2983,11 @@
       }
 
       const idx = expandedActivityIdx;
+      const totalActs = appState.activities.length;
       const act = appState.activities[idx];
+      const prevAct = idx > 0 ? appState.activities[idx - 1] : null;
+      const nextAct = idx < totalActs - 1 ? appState.activities[idx + 1] : null;
+
       const currentOpTypes = getActiveOpTypes();
       if (act.type && String(act.type).toUpperCase() !== "BUNFAI1" && !currentOpTypes.includes(act.type)) {
         currentOpTypes.push(act.type);
@@ -2994,17 +3023,28 @@
           '</div>'
         : "";
 
+      const prevBannerHtml = formatActivityContextRow(prevAct, "Avant", "up");
+      const nextBannerHtml = formatActivityContextRow(nextAct, "Apr&egrave;s", "down");
+      const canMoveUp = idx > 0;
+      const canMoveDown = idx < totalActs - 1;
+
       content.innerHTML =
-        '<div class="sticky top-0 z-10 bg-slate-900 border-b border-slate-800 px-3.5 py-3 flex items-center justify-between gap-2">' +
-          '<div class="min-w-0">' +
-            '<div id="act-modal-title" class="font-mono text-base font-black truncate ' + (isLeg ? "text-amber-400" : "text-emerald-400") + '">' + escapeHtml(formattedLine || "T\u00e2che") + '</div>' +
-            '<div id="act-modal-times" class="font-mono text-xs text-slate-300 mt-0.5">' + plannedStr + realStr + '</div>' +
-          '</div>' +
-          '<div class="flex items-center gap-1.5 shrink-0">' +
-            '<button type="button" onclick="adjustActivityEditorZoom(-2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-extrabold text-slate-200" title="R\u00e9duire le zoom">A&minus;</button>' +
-            '<span id="act-modal-zoom-label" class="text-[11px] font-mono font-bold text-amber-300 min-w-[38px] text-center">' + zoomPct + '%</span>' +
-            '<button type="button" onclick="adjustActivityEditorZoom(2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-extrabold text-amber-300" title="Agrandir le zoom">A+</button>' +
-            '<button type="button" onclick="closeActivityEditorModal()" class="ml-1 px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-bold text-xl leading-none" title="Fermer">&times;</button>' +
+        '<div class="sticky top-0 z-10 rounded-t-2xl overflow-hidden border-b border-slate-700 shadow-md">' +
+          '<div class="border-b border-slate-800">' + prevBannerHtml + '</div>' +
+          '<div class="bg-slate-900 px-3.5 py-2.5 flex items-center justify-between gap-2">' +
+            '<div class="min-w-0">' +
+              '<div class="flex items-center gap-1.5">' +
+                '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 font-mono text-[10px] font-bold text-amber-300 shrink-0">' + (idx + 1) + '/' + totalActs + '</span>' +
+                '<div id="act-modal-title" class="font-mono text-base font-black truncate ' + (isLeg ? "text-amber-400" : "text-emerald-400") + '">' + escapeHtml(formattedLine || "T\u00e2che") + '</div>' +
+              '</div>' +
+              '<div id="act-modal-times" class="font-mono text-xs text-slate-300 mt-0.5">' + plannedStr + realStr + '</div>' +
+            '</div>' +
+            '<div class="flex items-center gap-1 shrink-0">' +
+              '<button type="button" onclick="adjustActivityEditorZoom(-2)" class="px-2 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-extrabold text-slate-200" title="R\u00e9duire le zoom">A&minus;</button>' +
+              '<span id="act-modal-zoom-label" class="text-[11px] font-mono font-bold text-amber-300 min-w-[36px] text-center">' + zoomPct + '%</span>' +
+              '<button type="button" onclick="adjustActivityEditorZoom(2)" class="px-2 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-extrabold text-amber-300" title="Agrandir le zoom">A+</button>' +
+              '<button type="button" onclick="closeActivityEditorModal()" class="ml-1 px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-bold text-xl leading-none" title="Fermer">&times;</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
 
@@ -3059,13 +3099,20 @@
           '</div>' +
 
           '<div class="space-y-2.5 pt-2 border-t border-slate-800">' +
-            '<div class="grid grid-cols-3 gap-2">' +
-              '<button type="button" onclick="moveActivity(' + idx + ', -1)" class="py-2.5 px-2 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold text-slate-200">Monter &uarr;</button>' +
-              '<button type="button" onclick="moveActivity(' + idx + ', 1)" class="py-2.5 px-2 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold text-slate-200">Descendre &darr;</button>' +
-              '<button type="button" onclick="deleteActivity(' + idx + ')" class="py-2.5 px-2 rounded-xl bg-rose-950/70 border border-rose-700 text-xs text-rose-300 font-bold">Supprimer</button>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<button type="button" onclick="moveActivity(' + idx + ', -1)" ' + (canMoveUp ? '' : 'disabled ') + 'class="py-2.5 px-2 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold text-slate-100 border border-slate-700' + (canMoveUp ? '' : ' opacity-35 cursor-not-allowed') + '">Monter &uarr;</button>' +
+              '<button type="button" onclick="moveActivity(' + idx + ', 1)" ' + (canMoveDown ? '' : 'disabled ') + 'class="py-2.5 px-2 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold text-slate-100 border border-slate-700' + (canMoveDown ? '' : ' opacity-35 cursor-not-allowed') + '">Descendre &darr;</button>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<button type="button" onclick="addServiceActivityAfter(' + idx + ')" class="py-2.5 px-2 rounded-xl bg-emerald-950/70 active:bg-emerald-900 border border-emerald-600/60 text-xs font-bold text-emerald-300">+ Ins&eacute;rer t&acirc;che dessous</button>' +
+              '<button type="button" onclick="deleteActivity(' + idx + ')" class="py-2.5 px-2 rounded-xl bg-rose-950/70 active:bg-rose-900 border border-rose-700 text-xs text-rose-300 font-bold">Supprimer cette t&acirc;che</button>' +
             '</div>' +
             '<button type="button" onclick="closeActivityEditorModal()" class="w-full py-3 rounded-xl bg-amber-500 active:bg-amber-400 text-slate-950 text-base font-black shadow-lg">Valider &amp; Fermer</button>' +
           '</div>' +
+        '</div>' +
+
+        '<div class="rounded-b-2xl overflow-hidden border-t border-slate-700">' +
+          nextBannerHtml +
         '</div>';
 
       modal.classList.remove("hidden");
@@ -3176,17 +3223,50 @@
       });
       expandedActivityIdx = appState.activities.length - 1;
       renderServiceActivities();
+      const modal = document.getElementById("activity-editor-modal");
+      if (modal) modal.scrollTop = 0;
+      saveState();
+    }
+
+    function addServiceActivityAfter(idx) {
+      const refAct = appState.activities[idx];
+      let defaultLoc = "GLI";
+      if (refAct && refAct.location) {
+        const locParts = String(refAct.location).split(/\s*-\s*/).map(s => s.trim()).filter(Boolean);
+        if (locParts.length > 0) defaultLoc = locParts[locParts.length - 1];
+      }
+      const insertAt = Math.min(appState.activities.length, Math.max(0, idx + 1));
+      appState.activities.splice(insertAt, 0, {
+        trainNo: "",
+        type: "TRANSFER",
+        location: defaultLoc,
+        startTime: "",
+        endTime: "",
+        realStartTime: "",
+        realEndTime: "",
+        loco1: "",
+        loco2: "",
+        notesAndDelays: ""
+      });
+      expandedActivityIdx = insertAt;
+      renderServiceActivities();
+      const modal = document.getElementById("activity-editor-modal");
+      if (modal) modal.scrollTop = 0;
+      checkServiceDuration();
       saveState();
     }
 
     function moveActivity(idx, dir) {
       const target = idx + dir;
       if (target < 0 || target >= appState.activities.length) return;
+      const modal = document.getElementById("activity-editor-modal");
+      const prevScroll = modal ? modal.scrollTop : 0;
       const tmp = appState.activities[idx];
       appState.activities[idx] = appState.activities[target];
       appState.activities[target] = tmp;
       expandedActivityIdx = target;
       renderServiceActivities();
+      if (modal) modal.scrollTop = prevScroll;
       checkServiceDuration();
       saveState();
     }
