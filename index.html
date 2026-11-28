@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -574,6 +574,11 @@
       </div>
 
     </div>
+  </div>
+
+  <!-- FENETRE MODALE ZOOMEE D'EDITION D'UNE TACHE (CONFORT LECTURE & CORRECTION NOTES) -->
+  <div id="activity-editor-modal" style="z-index: 1200;" class="no-print hidden fixed inset-0 bg-slate-950/92 backdrop-blur-sm overflow-y-auto p-2.5 sm:p-4" onclick="if(event.target===this) closeActivityEditorModal()">
+    <div id="activity-editor-modal-content" class="bg-slate-900 border-2 border-amber-500/60 rounded-2xl max-w-lg w-full mx-auto my-1 shadow-2xl overflow-hidden"></div>
   </div>
 
   <!-- BARRE SUPERIEURE MOBILE UNIFIEE AVEC LES 2 ONGLETS (RAILSYNTHESE | RAILVIGIE) -->
@@ -2881,13 +2886,192 @@
       return merged;
     }
 
-    function toggleActivityExpand(idx) {
-      expandedActivityIdx = (expandedActivityIdx === idx) ? null : idx;
-      renderServiceActivities();
-      if (expandedActivityIdx !== null) {
-        const ta = document.getElementById("act-note-input-" + idx);
-        if (ta) autoResizeTextarea(ta);
+    function getActivityEditorZoomPx() {
+      const saved = parseInt(localStorage.getItem("railsynthese_task_zoom_px") || "19", 10);
+      if (isNaN(saved)) return 19;
+      return Math.min(28, Math.max(14, saved));
+    }
+
+    function applyActivityEditorZoomStyles(notePx) {
+      const fieldPx = Math.max(16, notePx - 1);
+      const labelPx = Math.max(11, Math.round(notePx * 0.65));
+      const zoomBadge = document.getElementById("act-modal-zoom-label");
+      if (zoomBadge) {
+        zoomBadge.textContent = Math.round((notePx / 12) * 100) + "%";
       }
+      const ta = document.getElementById("act-note-input-modal");
+      if (ta) {
+        ta.style.fontSize = notePx + "px";
+        ta.style.lineHeight = "1.5";
+        autoResizeTextarea(ta, 120);
+      }
+      document.querySelectorAll("#activity-editor-modal .act-zoom-field").forEach(el => {
+        el.style.fontSize = fieldPx + "px";
+      });
+      document.querySelectorAll("#activity-editor-modal .act-zoom-label").forEach(el => {
+        el.style.fontSize = labelPx + "px";
+      });
+    }
+
+    function adjustActivityEditorZoom(delta) {
+      const current = getActivityEditorZoomPx();
+      const next = Math.min(28, Math.max(14, current + delta));
+      localStorage.setItem("railsynthese_task_zoom_px", String(next));
+      applyActivityEditorZoomStyles(next);
+    }
+
+    function closeActivityEditorModal() {
+      expandedActivityIdx = null;
+      const modal = document.getElementById("activity-editor-modal");
+      if (modal) modal.classList.add("hidden");
+      document.body.style.overflow = "";
+      renderServiceActivities();
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && expandedActivityIdx !== null) {
+        closeActivityEditorModal();
+      }
+    });
+
+    function toggleActivityExpand(idx) {
+      if (expandedActivityIdx === idx) {
+        closeActivityEditorModal();
+        return;
+      }
+      expandedActivityIdx = idx;
+      renderServiceActivities();
+      const modal = document.getElementById("activity-editor-modal");
+      if (modal) modal.scrollTop = 0;
+    }
+
+    function renderActivityEditorModal() {
+      const modal = document.getElementById("activity-editor-modal");
+      const content = document.getElementById("activity-editor-modal-content");
+      if (!modal || !content) return;
+
+      if (expandedActivityIdx === null || !appState.activities[expandedActivityIdx]) {
+        modal.classList.add("hidden");
+        content.innerHTML = "";
+        document.body.style.overflow = "";
+        return;
+      }
+
+      const idx = expandedActivityIdx;
+      const act = appState.activities[idx];
+      const currentOpTypes = getActiveOpTypes();
+      if (act.type && String(act.type).toUpperCase() !== "BUNFAI1" && !currentOpTypes.includes(act.type)) {
+        currentOpTypes.push(act.type);
+      }
+
+      const isLeg = act.type === "LEG";
+      const showLocos = taskSupportsLocos(act.type);
+      const formattedLine = ((act.trainNo ? act.trainNo + " " : "") + act.type + " " + act.location).trim();
+      const hasReal = Boolean((act.realStartTime && act.realStartTime.trim() !== "") || (act.realEndTime && act.realEndTime.trim() !== ""));
+      const plannedStr = escapeHtml(act.startTime || "--:--") + (act.endTime && act.type !== "LEASE" ? " &rarr; " + escapeHtml(act.endTime) : "");
+      const realStr = hasReal
+        ? '<span class="text-sky-400 font-semibold ml-1.5">(' + escapeHtml(act.realStartTime || "--:--") + (act.type !== "LEASE" ? "&rarr;" + escapeHtml(act.realEndTime || "--:--") : "") + ')</span>'
+        : "";
+
+      const notePx = getActivityEditorZoomPx();
+      const fieldPx = Math.max(16, notePx - 1);
+      const labelPx = Math.max(11, Math.round(notePx * 0.65));
+      const zoomPct = Math.round((notePx / 12) * 100);
+
+      const optionsHtml = currentOpTypes.map(op => '<option value="' + escapeHtml(op) + '" ' + (act.type === op ? "selected" : "") + '>' + escapeHtml(op) + '</option>').join("") +
+        '<option value="__ADD_NEW_TASK__">+ Ajouter nouvelle t&acirc;che...</option>';
+
+      const locosInputsHtml = showLocos
+        ? '<div class="grid grid-cols-2 gap-2.5">' +
+            '<div>' +
+              '<label class="act-zoom-label block font-bold uppercase text-teal-300 mb-1" style="font-size:' + labelPx + 'px;">N&deg; Loco 1</label>' +
+              '<input type="text" value="' + escapeHtml(act.loco1 || "") + '" placeholder="Ex: 1312" oninput="updateActivity(' + idx + ', \'loco1\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-teal-500/60 focus:border-teal-400 rounded-xl px-3 py-2.5 font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
+            '</div>' +
+            '<div>' +
+              '<label class="act-zoom-label block font-bold uppercase text-teal-300 mb-1" style="font-size:' + labelPx + 'px;">N&deg; Loco 2</label>' +
+              '<input type="text" value="' + escapeHtml(act.loco2 || "") + '" placeholder="Ex: 1345" oninput="updateActivity(' + idx + ', \'loco2\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-teal-500/60 focus:border-teal-400 rounded-xl px-3 py-2.5 font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
+            '</div>' +
+          '</div>'
+        : "";
+
+      content.innerHTML =
+        '<div class="sticky top-0 z-10 bg-slate-900 border-b border-slate-800 px-3.5 py-3 flex items-center justify-between gap-2">' +
+          '<div class="min-w-0">' +
+            '<div id="act-modal-title" class="font-mono text-base font-black truncate ' + (isLeg ? "text-amber-400" : "text-emerald-400") + '">' + escapeHtml(formattedLine || "T\u00e2che") + '</div>' +
+            '<div id="act-modal-times" class="font-mono text-xs text-slate-300 mt-0.5">' + plannedStr + realStr + '</div>' +
+          '</div>' +
+          '<div class="flex items-center gap-1.5 shrink-0">' +
+            '<button type="button" onclick="adjustActivityEditorZoom(-2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-extrabold text-slate-200" title="R\u00e9duire le zoom">A&minus;</button>' +
+            '<span id="act-modal-zoom-label" class="text-[11px] font-mono font-bold text-amber-300 min-w-[38px] text-center">' + zoomPct + '%</span>' +
+            '<button type="button" onclick="adjustActivityEditorZoom(2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-extrabold text-amber-300" title="Agrandir le zoom">A+</button>' +
+            '<button type="button" onclick="closeActivityEditorModal()" class="ml-1 px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-bold text-xl leading-none" title="Fermer">&times;</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="p-3.5 space-y-4">' +
+          locosInputsHtml +
+
+          '<div>' +
+            '<label class="act-zoom-label block font-bold uppercase text-amber-400 mb-1.5" style="font-size:' + labelPx + 'px;">Notes &amp; Retards (Mode Agrandi) :</label>' +
+            '<textarea id="act-note-input-modal" rows="4" placeholder="Ex: Retard +14 min (attente sillon)..." oninput="autoResizeTextarea(this, 120); updateActivity(' + idx + ', \'notesAndDelays\', this.value)" style="font-size:' + notePx + 'px; line-height:1.5;" class="w-full min-h-[120px] bg-slate-950 border-2 border-amber-500/60 focus:border-amber-400 rounded-xl px-3.5 py-3 text-amber-50 placeholder-slate-500 focus:outline-none">' + escapeHtml(act.notesAndDelays || "") + '</textarea>' +
+          '</div>' +
+
+          '<div class="grid grid-cols-2 gap-2.5">' +
+            '<div>' +
+              '<label class="act-zoom-label block font-bold text-sky-400 mb-1" style="font-size:' + labelPx + 'px;">D&eacute;but r&eacute;el</label>' +
+              '<input type="text" value="' + escapeHtml(act.realStartTime || "") + '" placeholder="HH:MM" oninput="updateActivity(' + idx + ', \'realStartTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
+            '</div>' +
+            '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
+              '<label class="act-zoom-label block font-bold text-sky-400 mb-1" style="font-size:' + labelPx + 'px;">Fin r&eacute;elle</label>' +
+              '<input type="text" value="' + escapeHtml(act.realEndTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' oninput="updateActivity(' + idx + ', \'realEndTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="grid grid-cols-2 gap-2.5">' +
+            '<div>' +
+              '<label class="act-zoom-label block font-semibold text-emerald-400/90 mb-1" style="font-size:' + labelPx + 'px;">D&eacute;but planifi&eacute;</label>' +
+              '<input type="text" value="' + escapeHtml(act.startTime || "") + '" placeholder="HH:MM" oninput="updateActivity(' + idx + ', \'startTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
+            '</div>' +
+            '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
+              '<label class="act-zoom-label block font-semibold text-emerald-400/90 mb-1" style="font-size:' + labelPx + 'px;">Fin planifi&eacute;e</label>' +
+              '<input type="text" value="' + escapeHtml(act.endTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' oninput="updateActivity(' + idx + ', \'endTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="grid grid-cols-12 gap-2 pt-2 border-t border-slate-800">' +
+            '<div class="col-span-4">' +
+              '<label class="act-zoom-label block text-slate-400 mb-1" style="font-size:' + labelPx + 'px;">N&deg; Train</label>' +
+              '<input type="text" value="' + escapeHtml(act.trainNo || "") + '" placeholder="-" oninput="updateActivity(' + idx + ', \'trainNo\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 font-mono font-bold text-amber-300" />' +
+            '</div>' +
+            '<div class="col-span-4">' +
+              '<div class="flex items-center justify-between mb-1">' +
+                '<label class="act-zoom-label block text-slate-400" style="font-size:' + labelPx + 'px;">T&acirc;che</label>' +
+                '<button type="button" onclick="promptNewTaskForActivity(' + idx + ')" class="text-[11px] text-emerald-400 font-bold hover:underline">+ Cr&eacute;er</button>' +
+              '</div>' +
+              '<select onchange="handleActivityTypeSelectChange(' + idx + ', this.value)" style="font-size:' + Math.max(15, fieldPx - 1) + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 font-bold text-white">' +
+                optionsHtml +
+              '</select>' +
+            '</div>' +
+            '<div class="col-span-4">' +
+              '<label class="act-zoom-label block text-slate-400 mb-1" style="font-size:' + labelPx + 'px;">Gare(s)</label>' +
+              '<input type="text" value="' + escapeHtml(act.location || "") + '" placeholder="GLI - FGZH" oninput="updateActivity(' + idx + ', \'location\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 font-mono uppercase text-white" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="space-y-2.5 pt-2 border-t border-slate-800">' +
+            '<div class="grid grid-cols-3 gap-2">' +
+              '<button type="button" onclick="moveActivity(' + idx + ', -1)" class="py-2.5 px-2 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold text-slate-200">Monter &uarr;</button>' +
+              '<button type="button" onclick="moveActivity(' + idx + ', 1)" class="py-2.5 px-2 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold text-slate-200">Descendre &darr;</button>' +
+              '<button type="button" onclick="deleteActivity(' + idx + ')" class="py-2.5 px-2 rounded-xl bg-rose-950/70 border border-rose-700 text-xs text-rose-300 font-bold">Supprimer</button>' +
+            '</div>' +
+            '<button type="button" onclick="closeActivityEditorModal()" class="w-full py-3 rounded-xl bg-amber-500 active:bg-amber-400 text-slate-950 text-base font-black shadow-lg">Valider &amp; Fermer</button>' +
+          '</div>' +
+        '</div>';
+
+      modal.classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+      const ta = document.getElementById("act-note-input-modal");
+      if (ta) autoResizeTextarea(ta, 120);
     }
 
     function renderServiceActivities() {
@@ -2896,6 +3080,7 @@
 
       if (appState.activities.length === 0) {
         list.innerHTML = '<div class="p-6 text-center text-xs text-slate-400">Aucune t&acirc;che enregistr&eacute;e. Appuyez sur &laquo; Ajouter prestation &raquo; ou &laquo; Coller &raquo; ci-dessus.</div>';
+        renderActivityEditorModal();
         return;
       }
 
@@ -2910,31 +3095,14 @@
         const isExpanded = (expandedActivityIdx === idx);
         const hasNote = Boolean(act.notesAndDelays && act.notesAndDelays.trim() !== "");
         const hasReal = Boolean((act.realStartTime && act.realStartTime.trim() !== "") || (act.realEndTime && act.realEndTime.trim() !== ""));
-        const showLocos = taskSupportsLocos(act.type);
 
         const wrapper = document.createElement("div");
-        wrapper.className = isExpanded ? "bg-slate-900/95" : (isLeg ? "bg-amber-500/5" : "bg-slate-900");
+        wrapper.className = isExpanded ? "bg-amber-500/15" : (isLeg ? "bg-amber-500/5" : "bg-slate-900");
 
         const formattedLine = ((act.trainNo ? act.trainNo + " " : "") + act.type + " " + act.location).trim();
         const plannedStr = escapeHtml(act.startTime || "--:--") + (act.endTime && act.type !== "LEASE" ? " &rarr; " + escapeHtml(act.endTime) : "");
         const realStr = hasReal
           ? '<span class="text-sky-400 font-semibold ml-1.5">(' + escapeHtml(act.realStartTime || "--:--") + (act.type !== "LEASE" ? "&rarr;" + escapeHtml(act.realEndTime || "--:--") : "") + ')</span>'
-          : "";
-
-        const optionsHtml = currentOpTypes.map(op => '<option value="' + escapeHtml(op) + '" ' + (act.type === op ? "selected" : "") + '>' + escapeHtml(op) + '</option>').join("") +
-          '<option value="__ADD_NEW_TASK__">+ Ajouter nouvelle t&acirc;che...</option>';
-
-        const locosInputsHtml = showLocos
-          ? '<div class="grid grid-cols-2 gap-2">' +
-              '<div>' +
-                '<label class="block text-[10px] font-bold uppercase text-teal-300 mb-0.5">N&deg; Loco 1</label>' +
-                '<input type="text" value="' + escapeHtml(act.loco1 || "") + '" placeholder="Ex: 1312 / 186 214" oninput="updateActivity(' + idx + ', \'loco1\', this.value)" class="w-full bg-slate-900 border border-teal-500/50 focus:border-teal-400 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
-              '</div>' +
-              '<div>' +
-                '<label class="block text-[10px] font-bold uppercase text-teal-300 mb-0.5">N&deg; Loco 2</label>' +
-                '<input type="text" value="' + escapeHtml(act.loco2 || "") + '" placeholder="Ex: 1345 (si 2e loco)" oninput="updateActivity(' + idx + ', \'loco2\', this.value)" class="w-full bg-slate-900 border border-teal-500/50 focus:border-teal-400 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
-              '</div>' +
-            '</div>'
           : "";
 
         wrapper.innerHTML =
@@ -2947,81 +3115,20 @@
             '</div>' +
             '<div class="flex items-center gap-1.5 shrink-0 font-mono text-xs">' +
               '<span id="act-header-times-' + idx + '" class="text-slate-200">' + plannedStr + realStr + '</span>' +
-              '<svg class="w-3.5 h-3.5 text-slate-500 transition-transform ' + (isExpanded ? "rotate-180 text-amber-400" : "") + '" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>' +
+              '<svg class="w-3.5 h-3.5 text-slate-500 transition-transform ' + (isExpanded ? "text-amber-400" : "") + '" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/></svg>' +
             '</div>' +
-          '</div>' +
-
-          (isExpanded ? (
-            '<div class="px-3 pb-3 pt-1.5 bg-slate-950/90 border-t border-slate-800/80 space-y-2.5">' +
-              locosInputsHtml +
-              '<div>' +
-                '<label class="block text-[10px] font-bold uppercase text-amber-400 mb-1">Notes &amp; Retards (Multi-lignes) :</label>' +
-                '<textarea id="act-note-input-' + idx + '" rows="2" placeholder="Ex: Retard +14 min (attente sillon)..." oninput="autoResizeTextarea(this); updateActivity(' + idx + ', \'notesAndDelays\', this.value)" class="w-full bg-slate-900 border border-amber-500/40 focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-amber-100 placeholder-slate-500 focus:outline-none leading-relaxed">' + escapeHtml(act.notesAndDelays || "") + '</textarea>' +
-              '</div>' +
-
-              '<div class="grid grid-cols-2 gap-2">' +
-                '<div>' +
-                  '<label class="block text-[10px] font-semibold text-emerald-400/90">D&eacute;but planifi&eacute;</label>' +
-                  '<input type="text" value="' + escapeHtml(act.startTime || "") + '" placeholder="HH:MM" oninput="updateActivity(' + idx + ', \'startTime\', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-emerald-300" />' +
-                '</div>' +
-                '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
-                  '<label class="block text-[10px] font-semibold text-emerald-400/90">Fin planifi&eacute;e</label>' +
-                  '<input type="text" value="' + escapeHtml(act.endTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' oninput="updateActivity(' + idx + ', \'endTime\', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-emerald-300" />' +
-                '</div>' +
-              '</div>' +
-
-              '<div class="grid grid-cols-2 gap-2">' +
-                '<div>' +
-                  '<label class="block text-[10px] font-semibold text-sky-400">D&eacute;but r&eacute;el</label>' +
-                  '<input type="text" value="' + escapeHtml(act.realStartTime || "") + '" placeholder="HH:MM (R\u00e9el)" oninput="updateActivity(' + idx + ', \'realStartTime\', this.value)" class="w-full bg-slate-900 border border-sky-500/40 focus:border-sky-400 rounded-lg px-2.5 py-1.5 text-xs font-mono text-sky-300 focus:outline-none" />' +
-                '</div>' +
-                '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
-                  '<label class="block text-[10px] font-semibold text-sky-400">Fin r&eacute;elle</label>' +
-                  '<input type="text" value="' + escapeHtml(act.realEndTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM (R\u00e9el)") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' oninput="updateActivity(' + idx + ', \'realEndTime\', this.value)" class="w-full bg-slate-900 border border-sky-500/40 focus:border-sky-400 rounded-lg px-2.5 py-1.5 text-xs font-mono text-sky-300 focus:outline-none" />' +
-                '</div>' +
-              '</div>' +
-
-              '<div class="grid grid-cols-12 gap-2 pt-1 border-t border-slate-800/80">' +
-                '<div class="col-span-3">' +
-                  '<label class="block text-[10px] text-slate-400">N&deg; Train</label>' +
-                  '<input type="text" value="' + escapeHtml(act.trainNo || "") + '" placeholder="-" oninput="updateActivity(' + idx + ', \'trainNo\', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-amber-300" />' +
-                '</div>' +
-                '<div class="col-span-5">' +
-                  '<div class="flex items-center justify-between">' +
-                    '<label class="block text-[10px] text-slate-400">T&acirc;che</label>' +
-                    '<button onclick="promptNewTaskForActivity(' + idx + ')" class="text-[10px] text-emerald-400 font-bold hover:underline">+ Cr&eacute;er</button>' +
-                  '</div>' +
-                  '<select onchange="handleActivityTypeSelectChange(' + idx + ', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs font-bold text-white">' +
-                    optionsHtml +
-                  '</select>' +
-                '</div>' +
-                '<div class="col-span-4">' +
-                  '<label class="block text-[10px] text-slate-400">Gare(s)</label>' +
-                  '<input type="text" value="' + escapeHtml(act.location || "") + '" placeholder="GLI - FGZH" oninput="updateActivity(' + idx + ', \'location\', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono uppercase text-white" />' +
-                '</div>' +
-              '</div>' +
-
-              '<div class="flex items-center justify-between pt-1">' +
-                '<div class="flex items-center gap-2">' +
-                  '<button onclick="moveActivity(' + idx + ', -1)" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs text-slate-300">Monter &uarr;</button>' +
-                  '<button onclick="moveActivity(' + idx + ', 1)" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs text-slate-300">Descendre &darr;</button>' +
-                '</div>' +
-                '<div class="flex items-center gap-2">' +
-                  '<button onclick="deleteActivity(' + idx + ')" class="px-2.5 py-1 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-300 font-bold">Supprimer</button>' +
-                  '<button onclick="toggleActivityExpand(' + idx + ')" class="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold">Fermer</button>' +
-                '</div>' +
-              '</div>' +
-            '</div>'
-          ) : "");
+          '</div>';
 
         list.appendChild(wrapper);
       });
+
+      renderActivityEditorModal();
     }
 
-    function autoResizeTextarea(el) {
+    function autoResizeTextarea(el, minHeightPx) {
       if (!el) return;
       el.style.height = "auto";
-      el.style.height = Math.max(54, el.scrollHeight) + "px";
+      el.style.height = Math.max(minHeightPx || 54, el.scrollHeight) + "px";
     }
 
     function updateActivity(idx, field, val) {
@@ -3030,17 +3137,21 @@
       const titleEl = document.getElementById("act-header-title-" + idx);
       const timesEl = document.getElementById("act-header-times-" + idx);
       const badgeEl = document.getElementById("act-note-badge-" + idx);
+      const modalTitleEl = document.getElementById("act-modal-title");
+      const modalTimesEl = document.getElementById("act-modal-times");
 
-      if (titleEl) {
-        titleEl.textContent = ((act.trainNo ? act.trainNo + " " : "") + act.type + " " + act.location).trim();
-      }
-      if (timesEl) {
-        const planned = escapeHtml(act.startTime || "--:--") + (act.endTime && act.type !== "LEASE" ? " &rarr; " + escapeHtml(act.endTime) : "");
-        const hasReal = (act.realStartTime && act.realStartTime.trim() !== "") || (act.realEndTime && act.realEndTime.trim() !== "");
-        const real = hasReal
-          ? '<span class="text-sky-400 font-semibold ml-1.5">(' + escapeHtml(act.realStartTime || "--:--") + (act.type !== "LEASE" ? "&rarr;" + escapeHtml(act.realEndTime || "--:--") : "") + ')</span>'
-          : "";
-        timesEl.innerHTML = planned + real;
+      const formattedTitle = ((act.trainNo ? act.trainNo + " " : "") + act.type + " " + act.location).trim();
+      const planned = escapeHtml(act.startTime || "--:--") + (act.endTime && act.type !== "LEASE" ? " &rarr; " + escapeHtml(act.endTime) : "");
+      const hasReal = (act.realStartTime && act.realStartTime.trim() !== "") || (act.realEndTime && act.realEndTime.trim() !== "");
+      const real = hasReal
+        ? '<span class="text-sky-400 font-semibold ml-1.5">(' + escapeHtml(act.realStartTime || "--:--") + (act.type !== "LEASE" ? "&rarr;" + escapeHtml(act.realEndTime || "--:--") : "") + ')</span>'
+        : "";
+
+      if (titleEl) titleEl.textContent = formattedTitle;
+      if (timesEl) timesEl.innerHTML = planned + real;
+      if (expandedActivityIdx === idx) {
+        if (modalTitleEl) modalTitleEl.textContent = formattedTitle || "T\u00e2che";
+        if (modalTimesEl) modalTimesEl.innerHTML = planned + real;
       }
       if (badgeEl) {
         const hasNote = Boolean(act.notesAndDelays && act.notesAndDelays.trim() !== "");

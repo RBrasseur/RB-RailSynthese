@@ -1,5 +1,5 @@
 // RB RailSynthese + RailVigie Unified Service Worker (Preserves 100% of IndexedDB & LocalStorage across updates)
-const CACHE_NAME = 'rb-railsynthese-vigie-unified-v12';
+const CACHE_NAME = 'rb-railsynthese-vigie-unified-v13';
 const ASSETS = [
   './',
   './index.html',
