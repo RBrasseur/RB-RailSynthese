@@ -2921,8 +2921,11 @@
     }
 
     function closeActivityEditorModal() {
-      expandedActivityIdx = null;
       const modal = document.getElementById("activity-editor-modal");
+      if (modal && document.activeElement && modal.contains(document.activeElement) && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
+      expandedActivityIdx = null;
       if (modal) modal.classList.add("hidden");
       document.body.style.overflow = "";
       renderServiceActivities();
@@ -3059,24 +3062,26 @@
           '<div class="grid grid-cols-2 gap-2.5">' +
             '<div>' +
               '<label class="act-zoom-label block font-bold text-sky-400 mb-1" style="font-size:' + labelPx + 'px;">D&eacute;but r&eacute;el</label>' +
-              '<input type="text" value="' + escapeHtml(act.realStartTime || "") + '" placeholder="HH:MM" oninput="updateActivity(' + idx + ', \'realStartTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
+              '<input id="act-modal-real-start-input" type="text" value="' + escapeHtml(act.realStartTime || "") + '" data-prev-time="' + escapeHtml(act.realStartTime || "") + '" placeholder="HH:MM" onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'realStartTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'realStartTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
             '</div>' +
             '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
               '<label class="act-zoom-label block font-bold text-sky-400 mb-1" style="font-size:' + labelPx + 'px;">Fin r&eacute;elle</label>' +
-              '<input type="text" value="' + escapeHtml(act.realEndTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' oninput="updateActivity(' + idx + ', \'realEndTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
+              '<input id="act-modal-real-end-input" type="text" value="' + escapeHtml(act.realEndTime || "") + '" data-prev-time="' + escapeHtml(act.realEndTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'realEndTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'realEndTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
             '</div>' +
           '</div>' +
 
           '<div class="grid grid-cols-2 gap-2.5">' +
             '<div>' +
               '<label class="act-zoom-label block font-semibold text-emerald-400/90 mb-1" style="font-size:' + labelPx + 'px;">D&eacute;but planifi&eacute;</label>' +
-              '<input type="text" value="' + escapeHtml(act.startTime || "") + '" placeholder="HH:MM" oninput="updateActivity(' + idx + ', \'startTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
+              '<input id="act-modal-start-input" type="text" value="' + escapeHtml(act.startTime || "") + '" data-prev-time="' + escapeHtml(act.startTime || "") + '" placeholder="HH:MM" onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'startTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'startTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
             '</div>' +
             '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
               '<label class="act-zoom-label block font-semibold text-emerald-400/90 mb-1" style="font-size:' + labelPx + 'px;">Fin planifi&eacute;e</label>' +
-              '<input type="text" value="' + escapeHtml(act.endTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' oninput="updateActivity(' + idx + ', \'endTime\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
+              '<input id="act-modal-end-input" type="text" value="' + escapeHtml(act.endTime || "") + '" data-prev-time="' + escapeHtml(act.endTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'endTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'endTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
             '</div>' +
           '</div>' +
+
+          '<div id="act-modal-cascade-notice" class="hidden rounded-xl bg-emerald-950/70 border border-emerald-600/60 px-3 py-2 text-xs font-semibold text-emerald-200"></div>' +
 
           '<div class="grid grid-cols-12 gap-2 pt-2 border-t border-slate-800">' +
             '<div class="col-span-4">' +
@@ -3111,7 +3116,7 @@
           '</div>' +
         '</div>' +
 
-        '<div class="rounded-b-2xl overflow-hidden border-t border-slate-700">' +
+        '<div id="act-modal-next-banner" class="rounded-b-2xl overflow-hidden border-t border-slate-700">' +
           nextBannerHtml +
         '</div>';
 
@@ -3178,14 +3183,30 @@
       el.style.height = Math.max(minHeightPx || 54, el.scrollHeight) + "px";
     }
 
-    function updateActivity(idx, field, val) {
-      appState.activities[idx][field] = val;
-      const act = appState.activities[idx];
-      const titleEl = document.getElementById("act-header-title-" + idx);
-      const timesEl = document.getElementById("act-header-times-" + idx);
-      const badgeEl = document.getElementById("act-note-badge-" + idx);
-      const modalTitleEl = document.getElementById("act-modal-title");
-      const modalTimesEl = document.getElementById("act-modal-times");
+    function parseFlexibleTimeToMin(timeStr) {
+      if (!timeStr) return null;
+      const m = String(timeStr).trim().match(/^(\d{1,2})[:hH.](\d{2})$/);
+      if (!m) return null;
+      let hh = parseInt(m[1], 10);
+      const mm = parseInt(m[2], 10);
+      if (isNaN(hh) || isNaN(mm) || hh < 0 || mm < 0 || mm > 59) return null;
+      if (hh === 24 && mm === 0) hh = 0;
+      if (hh > 23) return null;
+      return hh * 60 + mm;
+    }
+
+    function signedCircularDiffMinutes(minA, minB) {
+      let diff = ((minA - minB) % 1440 + 1440) % 1440;
+      if (diff >= 720) diff -= 1440;
+      return diff;
+    }
+
+    function refreshActivityRowSummaryDOM(rowIdx) {
+      const act = appState.activities[rowIdx];
+      if (!act) return;
+      const titleEl = document.getElementById("act-header-title-" + rowIdx);
+      const timesEl = document.getElementById("act-header-times-" + rowIdx);
+      const badgeEl = document.getElementById("act-note-badge-" + rowIdx);
 
       const formattedTitle = ((act.trainNo ? act.trainNo + " " : "") + act.type + " " + act.location).trim();
       const planned = escapeHtml(act.startTime || "--:--") + (act.endTime && act.type !== "LEASE" ? " &rarr; " + escapeHtml(act.endTime) : "");
@@ -3196,7 +3217,9 @@
 
       if (titleEl) titleEl.textContent = formattedTitle;
       if (timesEl) timesEl.innerHTML = planned + real;
-      if (expandedActivityIdx === idx) {
+      if (expandedActivityIdx === rowIdx) {
+        const modalTitleEl = document.getElementById("act-modal-title");
+        const modalTimesEl = document.getElementById("act-modal-times");
         if (modalTitleEl) modalTitleEl.textContent = formattedTitle || "T\u00e2che";
         if (modalTimesEl) modalTimesEl.innerHTML = planned + real;
       }
@@ -3204,6 +3227,172 @@
         const hasNote = Boolean(act.notesAndDelays && act.notesAndDelays.trim() !== "");
         badgeEl.className = (hasNote ? "inline-block" : "hidden") + " px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-[9px] font-bold text-amber-300 shrink-0";
       }
+    }
+
+    // Décale automatiquement les tâches suivantes si elles chevauchent la fin de la tâche modifiée (en conservant leurs durées)
+    function cascadeActivityTimesFrom(startIdx, mode) {
+      const acts = appState.activities;
+      if (!Array.isArray(acts) || startIdx < 0 || startIdx >= acts.length - 1) return [];
+
+      const cur = acts[startIdx];
+      const isCurLease = String(cur.type || "").toUpperCase() === "LEASE";
+
+      let anchorEndMin = null;
+      if (mode === "planned") {
+        const pEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.endTime);
+        anchorEndMin = pEnd !== null ? pEnd : parseFlexibleTimeToMin(cur.startTime);
+      } else {
+        const rEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.realEndTime);
+        anchorEndMin = rEnd !== null ? rEnd : parseFlexibleTimeToMin(cur.realStartTime);
+      }
+      if (anchorEndMin === null) return [];
+
+      const adjustedIndices = [];
+
+      for (let j = startIdx + 1; j < acts.length; j++) {
+        const next = acts[j];
+        const isNextLease = String(next.type || "").toUpperCase() === "LEASE";
+
+        if (mode === "planned") {
+          const nextStartMin = parseFlexibleTimeToMin(next.startTime);
+          const nextEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.endTime);
+          if (nextStartMin === null) break;
+
+          if (signedCircularDiffMinutes(nextStartMin, anchorEndMin) < 0) {
+            const nextDur = (!isNextLease && nextEndMin !== null)
+              ? spanMinutesBetween(nextStartMin, nextEndMin)
+              : 0;
+            const shiftedStart = anchorEndMin;
+            next.startTime = formatClockFromMinutes(shiftedStart);
+            if (!isNextLease && nextEndMin !== null) {
+              const shiftedEnd = (shiftedStart + nextDur) % 1440;
+              next.endTime = formatClockFromMinutes(shiftedEnd);
+              anchorEndMin = shiftedEnd;
+            } else {
+              anchorEndMin = shiftedStart;
+            }
+            adjustedIndices.push(j);
+          } else {
+            break;
+          }
+        } else {
+          const nextRealStartMin = parseFlexibleTimeToMin(next.realStartTime);
+          const nextRealEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.realEndTime);
+          const nextPlanStartMin = parseFlexibleTimeToMin(next.startTime);
+          const nextPlanEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.endTime);
+
+          const effStartMin = nextRealStartMin !== null ? nextRealStartMin : nextPlanStartMin;
+          const effEndMin = isNextLease ? null : (nextRealEndMin !== null ? nextRealEndMin : nextPlanEndMin);
+          if (effStartMin === null) break;
+
+          if (signedCircularDiffMinutes(effStartMin, anchorEndMin) < 0) {
+            const nextDur = (!isNextLease && effEndMin !== null)
+              ? spanMinutesBetween(effStartMin, effEndMin)
+              : 0;
+            const shiftedStart = anchorEndMin;
+            next.realStartTime = formatClockFromMinutes(shiftedStart);
+            if (!isNextLease && effEndMin !== null) {
+              const shiftedEnd = (shiftedStart + nextDur) % 1440;
+              next.realEndTime = formatClockFromMinutes(shiftedEnd);
+              anchorEndMin = shiftedEnd;
+            } else {
+              anchorEndMin = shiftedStart;
+            }
+            adjustedIndices.push(j);
+          } else {
+            break;
+          }
+        }
+      }
+
+      return adjustedIndices;
+    }
+
+    function handleActivityTimeCommit(idx, field, inputEl) {
+      const act = appState.activities[idx];
+      if (!act) return;
+      const rawVal = inputEl ? inputEl.value : act[field];
+      const parsedMin = parseFlexibleTimeToMin(rawVal);
+
+      if (parsedMin === null) {
+        if (inputEl) inputEl.dataset.prevTime = rawVal || "";
+        return;
+      }
+
+      const normalizedStr = formatClockFromMinutes(parsedMin);
+      act[field] = normalizedStr;
+      if (inputEl && inputEl.value !== normalizedStr) {
+        inputEl.value = normalizedStr;
+      }
+
+      const isLease = String(act.type || "").toUpperCase() === "LEASE";
+      const prevTimeStr = inputEl && inputEl.dataset ? inputEl.dataset.prevTime : "";
+      const prevMin = parseFlexibleTimeToMin(prevTimeStr);
+
+      // Si le début est déplacé après la fin de la même tâche, on ajuste aussi sa fin en conservant sa durée
+      if (!isLease && field === "startTime") {
+        const curEndMin = parseFlexibleTimeToMin(act.endTime);
+        if (curEndMin !== null && signedCircularDiffMinutes(curEndMin, parsedMin) < 0) {
+          let origDur = (prevMin !== null) ? spanMinutesBetween(prevMin, curEndMin) : 0;
+          if (origDur > 720) origDur = 0;
+          const newEndStr = formatClockFromMinutes(parsedMin + origDur);
+          act.endTime = newEndStr;
+          const endInp = document.getElementById("act-modal-end-input");
+          if (endInp) {
+            endInp.value = newEndStr;
+            endInp.dataset.prevTime = newEndStr;
+          }
+        }
+      } else if (!isLease && field === "realStartTime") {
+        const curRealEndMin = parseFlexibleTimeToMin(act.realEndTime);
+        if (curRealEndMin !== null && signedCircularDiffMinutes(curRealEndMin, parsedMin) < 0) {
+          const refPrev = prevMin !== null ? prevMin : parseFlexibleTimeToMin(act.startTime);
+          let origDur = (refPrev !== null) ? spanMinutesBetween(refPrev, curRealEndMin) : 0;
+          if (origDur > 720) origDur = 0;
+          const newRealEndStr = formatClockFromMinutes(parsedMin + origDur);
+          act.realEndTime = newRealEndStr;
+          const rEndInp = document.getElementById("act-modal-real-end-input");
+          if (rEndInp) {
+            rEndInp.value = newRealEndStr;
+            rEndInp.dataset.prevTime = newRealEndStr;
+          }
+        }
+      }
+
+      if (inputEl) inputEl.dataset.prevTime = normalizedStr;
+
+      const mode = (field === "realStartTime" || field === "realEndTime") ? "real" : "planned";
+      const adjustedIndices = cascadeActivityTimesFrom(idx, mode);
+
+      refreshActivityRowSummaryDOM(idx);
+      adjustedIndices.forEach(j => refreshActivityRowSummaryDOM(j));
+
+      // Mettre à jour en direct le bandeau "Après" dans la fenêtre zoomée sans la recréer
+      const nextBannerEl = document.getElementById("act-modal-next-banner");
+      if (nextBannerEl && expandedActivityIdx === idx) {
+        const nextAct = idx < appState.activities.length - 1 ? appState.activities[idx + 1] : null;
+        nextBannerEl.innerHTML = formatActivityContextRow(nextAct, "Apr&egrave;s", "down");
+      }
+
+      const noticeEl = document.getElementById("act-modal-cascade-notice");
+      if (noticeEl) {
+        if (adjustedIndices.length > 0) {
+          const modeLabel = mode === "real" ? "horaires r\u00e9els" : "horaires planifi\u00e9s";
+          noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) d\u00e9cal\u00e9e(s) automatiquement (" + modeLabel + ") pour \u00e9viter tout chevauchement.";
+          noticeEl.classList.remove("hidden");
+        } else {
+          noticeEl.classList.add("hidden");
+          noticeEl.textContent = "";
+        }
+      }
+
+      checkServiceDuration();
+      saveState();
+    }
+
+    function updateActivity(idx, field, val) {
+      appState.activities[idx][field] = val;
+      refreshActivityRowSummaryDOM(idx);
       checkServiceDuration();
       saveState();
     }
