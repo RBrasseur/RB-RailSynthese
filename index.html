@@ -581,6 +581,50 @@
     <div id="activity-editor-modal-content" class="bg-slate-900 border-2 border-amber-500/60 rounded-2xl max-w-lg w-full mx-auto my-1 shadow-2xl"></div>
   </div>
 
+  <!-- FENETRE MODALE SCANNER / RECADRAGE PERSPECTIVE 4 COINS (STYLE OUTLOOK) -->
+  <div id="doc-scanner-modal" style="z-index: 1400;" class="no-print hidden fixed inset-0 bg-slate-950/98 flex flex-col select-none">
+    <div class="bg-slate-900 border-b border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2 shrink-0">
+      <div class="min-w-0">
+        <div class="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+          <span>&#9986; Recadrer / Scanner</span>
+        </div>
+        <div id="doc-scanner-filename" class="text-[11px] text-slate-400 truncate">Placez les 4 coins sur les angles du document</div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="rotateDocumentScanner90()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200" title="Pivoter de 90 degr&eacute;s">&#8635; 90&deg;</button>
+        <button type="button" onclick="resetDocumentScannerFullFrame()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-bold text-amber-300" title="S&eacute;lectionner toute l'image">Plein cadre</button>
+        <button type="button" onclick="cancelDocumentScanner()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-bold text-xl leading-none" title="Annuler">&times;</button>
+      </div>
+    </div>
+
+    <div id="doc-scanner-stage" class="flex-1 relative flex items-center justify-center overflow-hidden p-2 bg-slate-950">
+      <canvas id="doc-scanner-canvas" style="touch-action: none;" class="block max-w-full max-h-full cursor-crosshair"></canvas>
+      <div id="doc-scanner-busy" class="hidden absolute inset-0 bg-slate-950/80 flex items-center justify-center">
+        <div class="px-4 py-2.5 rounded-xl bg-slate-900 border border-amber-500/50 text-xs font-bold text-amber-300 shadow-lg">Redressement du document en cours...</div>
+      </div>
+    </div>
+
+    <div class="bg-slate-900 border-t border-slate-800 px-3 pt-2.5 pb-3 space-y-2.5 shrink-0">
+      <div class="flex items-center justify-between gap-1.5">
+        <span class="text-[10px] font-bold uppercase text-slate-400 shrink-0">Rendu :</span>
+        <div class="grid grid-cols-3 gap-1.5 flex-1">
+          <button type="button" id="scan-flt-original" onclick="setDocumentScannerFilter('original')" class="py-1.5 px-2 rounded-lg text-[11px] font-bold border border-slate-700 bg-slate-950 text-slate-300">Original</button>
+          <button type="button" id="scan-flt-scan_color" onclick="setDocumentScannerFilter('scan_color')" class="py-1.5 px-2 rounded-lg text-[11px] font-bold border border-amber-500 bg-amber-500/20 text-amber-300">Scan clair</button>
+          <button type="button" id="scan-flt-scan_bw" onclick="setDocumentScannerFilter('scan_bw')" class="py-1.5 px-2 rounded-lg text-[11px] font-bold border border-slate-700 bg-slate-950 text-slate-300">Noir &amp; Blanc</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="keepOriginalFromDocumentScanner()" class="py-2.5 px-3 rounded-xl bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200">
+          Garder tel quel
+        </button>
+        <button type="button" onclick="confirmDocumentScanner()" class="py-2.5 px-3 rounded-xl bg-emerald-500 active:bg-emerald-400 text-slate-950 text-xs font-black shadow-lg">
+          &#10003; Valider le scan
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- BARRE SUPERIEURE MOBILE UNIFIEE AVEC LES 2 ONGLETS (RAILSYNTHESE | RAILVIGIE) -->
   <header class="no-print sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3.5 py-2 space-y-2">
     <div class="flex items-center justify-between">
@@ -2827,7 +2871,7 @@
             statusBadge +
           '</summary>' +
           '<div class="space-y-2 mt-3">' +
-            imgs.map(url => '<img src="' + url + '" class="w-full rounded-lg border border-slate-700 object-contain max-h-96 mx-auto" />').join("") +
+            imgs.map((url, i) => '<div class="space-y-1.5"><img src="' + url + '" class="w-full rounded-lg border border-slate-700 object-contain max-h-96 mx-auto" /><button type="button" onclick="rescanExistingServiceImage(' + i + ')" class="w-full py-1.5 rounded-lg bg-slate-950 active:bg-slate-800 border border-slate-700 text-[11px] font-bold text-amber-300">&#9986; Recadrer / Scanner</button></div>').join("") +
           '</div>' +
         '</details>';
     }
@@ -3229,10 +3273,14 @@
       }
     }
 
-    // Décale automatiquement les tâches suivantes si elles chevauchent la fin de la tâche modifiée (en conservant leurs durées)
-    function cascadeActivityTimesFrom(startIdx, mode) {
+    // Décale automatiquement les tâches suivantes dans les 2 sens :
+    // - Vers l'avant : évite tout chevauchement si une tâche finit plus tard
+    // - Vers l'arrière : recolle les tâches suivantes qui étaient collées à la fin précédente (ex: retard regagné sur le parcours)
+    function cascadeActivityTimesFrom(startIdx, mode, prevAnchorEndMin) {
       const acts = appState.activities;
-      if (!Array.isArray(acts) || startIdx < 0 || startIdx >= acts.length - 1) return [];
+      if (!Array.isArray(acts) || startIdx < 0 || startIdx >= acts.length - 1) {
+        return { adjustedIndices: [], direction: "none" };
+      }
 
       const cur = acts[startIdx];
       const isCurLease = String(cur.type || "").toUpperCase() === "LEASE";
@@ -3243,78 +3291,219 @@
         anchorEndMin = pEnd !== null ? pEnd : parseFlexibleTimeToMin(cur.startTime);
       } else {
         const rEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.realEndTime);
-        anchorEndMin = rEnd !== null ? rEnd : parseFlexibleTimeToMin(cur.realStartTime);
+        const rStart = parseFlexibleTimeToMin(cur.realStartTime);
+        const pEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.endTime);
+        const pStart = parseFlexibleTimeToMin(cur.startTime);
+        if (isCurLease) {
+          anchorEndMin = rStart !== null ? rStart : pStart;
+        } else {
+          anchorEndMin = rEnd !== null ? rEnd : (rStart !== null ? rStart : pEnd);
+        }
       }
-      if (anchorEndMin === null) return [];
+      if (anchorEndMin === null) {
+        return { adjustedIndices: [], direction: "none" };
+      }
+
+      let curPrevEndMin = (prevAnchorEndMin !== undefined && prevAnchorEndMin !== null) ? prevAnchorEndMin : null;
+      let prevTaskPlanEndMin = isCurLease
+        ? parseFlexibleTimeToMin(cur.startTime)
+        : (parseFlexibleTimeToMin(cur.endTime) !== null ? parseFlexibleTimeToMin(cur.endTime) : parseFlexibleTimeToMin(cur.startTime));
 
       const adjustedIndices = [];
+      let direction = "none";
 
       for (let j = startIdx + 1; j < acts.length; j++) {
         const next = acts[j];
         const isNextLease = String(next.type || "").toUpperCase() === "LEASE";
+        const nextPlanStartMin = parseFlexibleTimeToMin(next.startTime);
+        const nextPlanEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.endTime);
+        const nextPlanEndForGap = isNextLease ? nextPlanStartMin : (nextPlanEndMin !== null ? nextPlanEndMin : nextPlanStartMin);
 
         if (mode === "planned") {
-          const nextStartMin = parseFlexibleTimeToMin(next.startTime);
-          const nextEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.endTime);
-          if (nextStartMin === null) break;
+          if (nextPlanStartMin === null) break;
+          const nextDur = (!isNextLease && nextPlanEndMin !== null)
+            ? spanMinutesBetween(nextPlanStartMin, nextPlanEndMin)
+            : 0;
+          const oldNextEndMin = (!isNextLease && nextPlanEndMin !== null) ? nextPlanEndMin : nextPlanStartMin;
 
-          if (signedCircularDiffMinutes(nextStartMin, anchorEndMin) < 0) {
-            const nextDur = (!isNextLease && nextEndMin !== null)
-              ? spanMinutesBetween(nextStartMin, nextEndMin)
-              : 0;
+          const diffToNew = signedCircularDiffMinutes(nextPlanStartMin, anchorEndMin);
+          const movedEarlier = curPrevEndMin !== null && signedCircularDiffMinutes(anchorEndMin, curPrevEndMin) < 0;
+          const wasGlued = curPrevEndMin !== null && signedCircularDiffMinutes(nextPlanStartMin, curPrevEndMin) === 0;
+
+          if (diffToNew < 0) {
             const shiftedStart = anchorEndMin;
             next.startTime = formatClockFromMinutes(shiftedStart);
-            if (!isNextLease && nextEndMin !== null) {
+            if (!isNextLease && nextPlanEndMin !== null) {
               const shiftedEnd = (shiftedStart + nextDur) % 1440;
               next.endTime = formatClockFromMinutes(shiftedEnd);
               anchorEndMin = shiftedEnd;
             } else {
               anchorEndMin = shiftedStart;
             }
+            curPrevEndMin = oldNextEndMin;
             adjustedIndices.push(j);
+            if (direction === "none") direction = "forward";
+          } else if (movedEarlier && wasGlued && diffToNew > 0) {
+            const shiftedStart = anchorEndMin;
+            next.startTime = formatClockFromMinutes(shiftedStart);
+            if (!isNextLease && nextPlanEndMin !== null) {
+              const shiftedEnd = (shiftedStart + nextDur) % 1440;
+              next.endTime = formatClockFromMinutes(shiftedEnd);
+              anchorEndMin = shiftedEnd;
+            } else {
+              anchorEndMin = shiftedStart;
+            }
+            curPrevEndMin = oldNextEndMin;
+            adjustedIndices.push(j);
+            if (direction === "none") direction = "backward";
           } else {
             break;
           }
         } else {
           const nextRealStartMin = parseFlexibleTimeToMin(next.realStartTime);
           const nextRealEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.realEndTime);
-          const nextPlanStartMin = parseFlexibleTimeToMin(next.startTime);
-          const nextPlanEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.endTime);
-
           const effStartMin = nextRealStartMin !== null ? nextRealStartMin : nextPlanStartMin;
           const effEndMin = isNextLease ? null : (nextRealEndMin !== null ? nextRealEndMin : nextPlanEndMin);
           if (effStartMin === null) break;
 
-          if (signedCircularDiffMinutes(effStartMin, anchorEndMin) < 0) {
-            const nextDur = (!isNextLease && effEndMin !== null)
-              ? spanMinutesBetween(effStartMin, effEndMin)
-              : 0;
+          const nextDur = (!isNextLease && effEndMin !== null)
+            ? spanMinutesBetween(effStartMin, effEndMin)
+            : 0;
+          const oldNextEndMin = (!isNextLease && effEndMin !== null) ? effEndMin : effStartMin;
+
+          const diffToNew = signedCircularDiffMinutes(effStartMin, anchorEndMin);
+          const movedEarlier = curPrevEndMin !== null && signedCircularDiffMinutes(anchorEndMin, curPrevEndMin) < 0;
+          const wasGlued = curPrevEndMin !== null && signedCircularDiffMinutes(effStartMin, curPrevEndMin) === 0;
+
+          if (diffToNew < 0) {
+            // Décalage vers l'avant pour empêcher tout chevauchement
             const shiftedStart = anchorEndMin;
-            next.realStartTime = formatClockFromMinutes(shiftedStart);
-            if (!isNextLease && effEndMin !== null) {
-              const shiftedEnd = (shiftedStart + nextDur) % 1440;
-              next.realEndTime = formatClockFromMinutes(shiftedEnd);
-              anchorEndMin = shiftedEnd;
+            const shiftedEnd = (!isNextLease && effEndMin !== null) ? ((shiftedStart + nextDur) % 1440) : shiftedStart;
+            const matchesPlanned = (nextPlanStartMin !== null && shiftedStart === nextPlanStartMin) &&
+              (isNextLease || (nextPlanEndMin !== null && shiftedEnd === nextPlanEndMin));
+
+            if (matchesPlanned) {
+              next.realStartTime = "";
+              next.realEndTime = "";
             } else {
-              anchorEndMin = shiftedStart;
+              next.realStartTime = formatClockFromMinutes(shiftedStart);
+              if (!isNextLease && effEndMin !== null) {
+                next.realEndTime = formatClockFromMinutes(shiftedEnd);
+              }
             }
+            curPrevEndMin = oldNextEndMin;
+            anchorEndMin = shiftedEnd;
+            prevTaskPlanEndMin = nextPlanEndForGap;
             adjustedIndices.push(j);
+            if (direction === "none") direction = "forward";
+          } else if (movedEarlier && wasGlued && diffToNew > 0) {
+            // Suivi du collage vers l'arrière (ex: minutes regagnées sur le parcours)
+            const hasPlanGapInfo = (prevTaskPlanEndMin !== null && nextPlanStartMin !== null);
+            const wasPlannedGlued = hasPlanGapInfo
+              ? (signedCircularDiffMinutes(nextPlanStartMin, prevTaskPlanEndMin) === 0)
+              : true;
+
+            let targetStart = anchorEndMin;
+            // S'il y avait une marge planifiée (> 0 min) avant cette tâche, on ne la tire pas plus tôt que son heure planifiée
+            if (nextPlanStartMin !== null && !wasPlannedGlued && signedCircularDiffMinutes(targetStart, nextPlanStartMin) < 0) {
+              targetStart = nextPlanStartMin;
+            }
+
+            if (signedCircularDiffMinutes(targetStart, effStartMin) < 0) {
+              const shiftedEnd = (!isNextLease && effEndMin !== null) ? ((targetStart + nextDur) % 1440) : targetStart;
+              const matchesPlanned = (nextPlanStartMin !== null && targetStart === nextPlanStartMin) &&
+                (isNextLease || (nextPlanEndMin !== null && shiftedEnd === nextPlanEndMin));
+
+              if (matchesPlanned) {
+                next.realStartTime = "";
+                next.realEndTime = "";
+              } else {
+                next.realStartTime = formatClockFromMinutes(targetStart);
+                if (!isNextLease && effEndMin !== null) {
+                  next.realEndTime = formatClockFromMinutes(shiftedEnd);
+                }
+              }
+              curPrevEndMin = oldNextEndMin;
+              anchorEndMin = shiftedEnd;
+              prevTaskPlanEndMin = nextPlanEndForGap;
+              adjustedIndices.push(j);
+              if (direction === "none") direction = "backward";
+            } else {
+              break;
+            }
           } else {
             break;
           }
         }
       }
 
-      return adjustedIndices;
+      return { adjustedIndices, direction };
     }
 
     function handleActivityTimeCommit(idx, field, inputEl) {
       const act = appState.activities[idx];
       if (!act) return;
       const rawVal = inputEl ? inputEl.value : act[field];
-      const parsedMin = parseFlexibleTimeToMin(rawVal);
+      const trimmedVal = String(rawVal || "").trim();
+      const parsedMin = parseFlexibleTimeToMin(trimmedVal);
+      const isLease = String(act.type || "").toUpperCase() === "LEASE";
+      const prevTimeStr = inputEl && inputEl.dataset ? inputEl.dataset.prevTime : "";
+      const prevMin = parseFlexibleTimeToMin(prevTimeStr);
+      const mode = (field === "realStartTime" || field === "realEndTime") ? "real" : "planned";
+
+      // Mémoriser l'heure de fin effective AVANT cette modification pour détecter le collage dans l'autre sens
+      let prevAnchorEndMin = null;
+      if (mode === "planned") {
+        if (field === "endTime") {
+          prevAnchorEndMin = prevMin !== null ? prevMin : parseFlexibleTimeToMin(act.startTime);
+        } else {
+          prevAnchorEndMin = isLease
+            ? prevMin
+            : (parseFlexibleTimeToMin(act.endTime) !== null ? parseFlexibleTimeToMin(act.endTime) : prevMin);
+        }
+      } else {
+        const planEndMin = isLease ? parseFlexibleTimeToMin(act.startTime) : parseFlexibleTimeToMin(act.endTime);
+        if (field === "realEndTime") {
+          prevAnchorEndMin = prevMin !== null ? prevMin : planEndMin;
+        } else {
+          if (isLease) {
+            prevAnchorEndMin = prevMin !== null ? prevMin : parseFlexibleTimeToMin(act.startTime);
+          } else {
+            const curREnd = parseFlexibleTimeToMin(act.realEndTime);
+            prevAnchorEndMin = curREnd !== null ? curREnd : planEndMin;
+          }
+        }
+      }
 
       if (parsedMin === null) {
+        // Si l'utilisateur efface complètement une heure réelle, on recolle les tâches suivantes vers l'horaire planifié
+        if (mode === "real" && trimmedVal === "" && prevMin !== null) {
+          act[field] = "";
+          if (inputEl) inputEl.dataset.prevTime = "";
+          const resClear = cascadeActivityTimesFrom(idx, "real", prevAnchorEndMin);
+          refreshActivityRowSummaryDOM(idx);
+          resClear.adjustedIndices.forEach(j => refreshActivityRowSummaryDOM(j));
+
+          const nextBannerEl = document.getElementById("act-modal-next-banner");
+          if (nextBannerEl && expandedActivityIdx === idx) {
+            const nextAct = idx < appState.activities.length - 1 ? appState.activities[idx + 1] : null;
+            nextBannerEl.innerHTML = formatActivityContextRow(nextAct, "Apr&egrave;s", "down");
+          }
+
+          const noticeEl = document.getElementById("act-modal-cascade-notice");
+          if (noticeEl) {
+            if (resClear.adjustedIndices.length > 0) {
+              noticeEl.textContent = "\u2713 " + resClear.adjustedIndices.length + " t\u00e2che(s) suivante(s) recoll\u00e9e(s) automatiquement (horaires r\u00e9els).";
+              noticeEl.classList.remove("hidden");
+            } else {
+              noticeEl.classList.add("hidden");
+              noticeEl.textContent = "";
+            }
+          }
+          checkServiceDuration();
+          saveState();
+          return;
+        }
         if (inputEl) inputEl.dataset.prevTime = rawVal || "";
         return;
       }
@@ -3325,11 +3514,7 @@
         inputEl.value = normalizedStr;
       }
 
-      const isLease = String(act.type || "").toUpperCase() === "LEASE";
-      const prevTimeStr = inputEl && inputEl.dataset ? inputEl.dataset.prevTime : "";
-      const prevMin = parseFlexibleTimeToMin(prevTimeStr);
-
-      // Si le début est déplacé après la fin de la même tâche, on ajuste aussi sa fin en conservant sa durée
+      // Ajustement automatique de la fin de la même tâche si son début change
       if (!isLease && field === "startTime") {
         const curEndMin = parseFlexibleTimeToMin(act.endTime);
         if (curEndMin !== null && signedCircularDiffMinutes(curEndMin, parsedMin) < 0) {
@@ -3345,8 +3530,21 @@
         }
       } else if (!isLease && field === "realStartTime") {
         const curRealEndMin = parseFlexibleTimeToMin(act.realEndTime);
-        if (curRealEndMin !== null && signedCircularDiffMinutes(curRealEndMin, parsedMin) < 0) {
-          const refPrev = prevMin !== null ? prevMin : parseFlexibleTimeToMin(act.startTime);
+        const planStartMin = parseFlexibleTimeToMin(act.startTime);
+        const planEndMin = parseFlexibleTimeToMin(act.endTime);
+
+        if (curRealEndMin === null && planStartMin !== null && planEndMin !== null) {
+          // Si la fin réelle n'était pas encore encodée, on l'estime d'emblée via la durée planifiée
+          const plannedDur = spanMinutesBetween(planStartMin, planEndMin);
+          const estRealEndStr = formatClockFromMinutes(parsedMin + plannedDur);
+          act.realEndTime = estRealEndStr;
+          const rEndInp = document.getElementById("act-modal-real-end-input");
+          if (rEndInp) {
+            rEndInp.value = estRealEndStr;
+            rEndInp.dataset.prevTime = estRealEndStr;
+          }
+        } else if (curRealEndMin !== null && signedCircularDiffMinutes(curRealEndMin, parsedMin) < 0) {
+          const refPrev = prevMin !== null ? prevMin : planStartMin;
           let origDur = (refPrev !== null) ? spanMinutesBetween(refPrev, curRealEndMin) : 0;
           if (origDur > 720) origDur = 0;
           const newRealEndStr = formatClockFromMinutes(parsedMin + origDur);
@@ -3361,8 +3559,7 @@
 
       if (inputEl) inputEl.dataset.prevTime = normalizedStr;
 
-      const mode = (field === "realStartTime" || field === "realEndTime") ? "real" : "planned";
-      const adjustedIndices = cascadeActivityTimesFrom(idx, mode);
+      const { adjustedIndices, direction } = cascadeActivityTimesFrom(idx, mode, prevAnchorEndMin);
 
       refreshActivityRowSummaryDOM(idx);
       adjustedIndices.forEach(j => refreshActivityRowSummaryDOM(j));
@@ -3378,7 +3575,11 @@
       if (noticeEl) {
         if (adjustedIndices.length > 0) {
           const modeLabel = mode === "real" ? "horaires r\u00e9els" : "horaires planifi\u00e9s";
-          noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) d\u00e9cal\u00e9e(s) automatiquement (" + modeLabel + ") pour \u00e9viter tout chevauchement.";
+          if (direction === "backward") {
+            noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) recoll\u00e9e(s) plus t\u00f4t (" + modeLabel + ") pour suivre la fin de cette t\u00e2che.";
+          } else {
+            noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) d\u00e9cal\u00e9e(s) automatiquement (" + modeLabel + ") pour \u00e9viter tout chevauchement.";
+          }
           noticeEl.classList.remove("hidden");
         } else {
           noticeEl.classList.add("hidden");
@@ -4147,6 +4348,7 @@
                   rebuPdfStatusText +
                 '</summary>' +
                 '<img src="' + t.documentImageDataUrl + '" alt="Bulletin du train" class="w-full rounded-lg object-contain max-h-80 mx-auto mt-2" />' +
+                '<button type="button" onclick="rescanExistingTrainImage(' + idx + ')" class="w-full mt-2 py-1.5 rounded-lg bg-slate-900 active:bg-slate-800 border border-slate-700 text-[11px] font-bold text-amber-300">&#9986; Recadrer / Scanner ce REBU</button>' +
               '</details>'
             ) : "") +
             '<div class="flex items-center justify-between pt-2">' +
@@ -4194,13 +4396,14 @@
             }
           } else {
             const rawDataUrl = await readFileAsDataUrl(file);
-            const compressedDataUrl = await compressImageDataUrl(rawDataUrl, 1600, 0.82);
+            const scannedDataUrl = await openDocumentScannerModal(rawDataUrl, file.name || "Photo Document", 1600);
+            if (!scannedDataUrl) continue;
             appState.otherDocs.push({
               id: "doc_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
               addedOrder: getNextDocOrder(),
               title: file.name.replace(/\.[a-z0-9]+$/i, ""),
               notes: "",
-              imageDataUrl: compressedDataUrl,
+              imageDataUrl: scannedDataUrl,
               fileName: file.name
             });
           }
@@ -4212,6 +4415,684 @@
         showStatus("Erreur lors de l'ajout du document : " + e.message);
       }
       event.target.value = "";
+    }
+
+    // =========================================================================
+    // MODULE SCANNER / RECADRAGE PERSPECTIVE 4 COINS (STYLE OUTLOOK, 100% LOCAL)
+    // =========================================================================
+    let docScannerState = null;
+
+    function loadHtmlImageFromUrl(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("Image illisible"));
+        img.src = dataUrl;
+      });
+    }
+
+    function getPreferredScanFilter() {
+      const saved = localStorage.getItem("railsynthese_scan_filter");
+      if (saved === "original" || saved === "scan_color" || saved === "scan_bw") return saved;
+      return "scan_color";
+    }
+
+    function updateDocumentScannerFilterButtons() {
+      const active = docScannerState ? docScannerState.filterMode : getPreferredScanFilter();
+      ["original", "scan_color", "scan_bw"].forEach(mode => {
+        const btn = document.getElementById("scan-flt-" + mode);
+        if (!btn) return;
+        if (mode === active) {
+          btn.className = "py-1.5 px-2 rounded-lg text-[11px] font-bold border border-amber-500 bg-amber-500/20 text-amber-300";
+        } else {
+          btn.className = "py-1.5 px-2 rounded-lg text-[11px] font-bold border border-slate-700 bg-slate-950 text-slate-300";
+        }
+      });
+    }
+
+    function setDocumentScannerFilter(mode) {
+      if (!docScannerState) return;
+      docScannerState.filterMode = mode;
+      localStorage.setItem("railsynthese_scan_filter", mode);
+      updateDocumentScannerFilterButtons();
+      renderDocumentScannerCanvas();
+    }
+
+    function isQuadConvex(pts) {
+      if (!pts || pts.length !== 4) return false;
+      let sign = 0;
+      for (let i = 0; i < 4; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % 4];
+        const c = pts[(i + 2) % 4];
+        const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if (Math.abs(cross) < 25) return false;
+        if (sign === 0) sign = cross > 0 ? 1 : -1;
+        else if ((cross > 0 ? 1 : -1) !== sign) return false;
+      }
+      return true;
+    }
+
+    function layoutDocumentScannerCanvas() {
+      if (!docScannerState) return;
+      const stage = document.getElementById("doc-scanner-stage");
+      const canvas = document.getElementById("doc-scanner-canvas");
+      if (!stage || !canvas) return;
+
+      const stageW = Math.max(240, stage.clientWidth - 16);
+      const stageH = Math.max(220, stage.clientHeight - 16);
+      const srcW = docScannerState.sourceCanvas.width;
+      const srcH = docScannerState.sourceCanvas.height;
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const pad = 22;
+      const availW = Math.max(120, stageW - pad * 2);
+      const availH = Math.max(120, stageH - pad * 2);
+      const scale = Math.min(availW / srcW, availH / srcH);
+
+      const drawW = Math.round(srcW * scale);
+      const drawH = Math.round(srcH * scale);
+      const cssW = drawW + pad * 2;
+      const cssH = drawH + pad * 2;
+
+      canvas.style.width = cssW + "px";
+      canvas.style.height = cssH + "px";
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+
+      docScannerState.dpr = dpr;
+      docScannerState.scale = scale;
+      docScannerState.offsetX = pad;
+      docScannerState.offsetY = pad;
+      docScannerState.drawW = drawW;
+      docScannerState.drawH = drawH;
+      docScannerState.cssW = cssW;
+      docScannerState.cssH = cssH;
+
+      renderDocumentScannerCanvas();
+    }
+
+    function renderDocumentScannerCanvas() {
+      if (!docScannerState) return;
+      const canvas = document.getElementById("doc-scanner-canvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const { dpr, scale, offsetX, offsetY, drawW, drawH, cssW, cssH, sourceCanvas, corners, activeCornerIdx } = docScannerState;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      // 1. Image source
+      ctx.drawImage(sourceCanvas, offsetX, offsetY, drawW, drawH);
+
+      const screenPts = corners.map(p => ({
+        x: offsetX + p.x * scale,
+        y: offsetY + p.y * scale
+      }));
+
+      // 2. Masque sombre autour du document sélectionné
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(offsetX, offsetY, drawW, drawH);
+      ctx.moveTo(screenPts[0].x, screenPts[0].y);
+      ctx.lineTo(screenPts[3].x, screenPts[3].y);
+      ctx.lineTo(screenPts[2].x, screenPts[2].y);
+      ctx.lineTo(screenPts[1].x, screenPts[1].y);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(2, 6, 23, 0.58)";
+      ctx.fill("evenodd");
+      ctx.restore();
+
+      // 3. Grille légère d'alignement 3x3 à l'intérieur du quadrilatère
+      ctx.save();
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
+      ctx.lineWidth = 1;
+      for (let t of [1 / 3, 2 / 3]) {
+        const topX = screenPts[0].x + (screenPts[1].x - screenPts[0].x) * t;
+        const topY = screenPts[0].y + (screenPts[1].y - screenPts[0].y) * t;
+        const botX = screenPts[3].x + (screenPts[2].x - screenPts[3].x) * t;
+        const botY = screenPts[3].y + (screenPts[2].y - screenPts[3].y) * t;
+        ctx.beginPath();
+        ctx.moveTo(topX, topY);
+        ctx.lineTo(botX, botY);
+        ctx.stroke();
+
+        const leftX = screenPts[0].x + (screenPts[3].x - screenPts[0].x) * t;
+        const leftY = screenPts[0].y + (screenPts[3].y - screenPts[0].y) * t;
+        const rightX = screenPts[1].x + (screenPts[2].x - screenPts[1].x) * t;
+        const rightY = screenPts[1].y + (screenPts[2].y - screenPts[1].y) * t;
+        ctx.beginPath();
+        ctx.moveTo(leftX, leftY);
+        ctx.lineTo(rightX, rightY);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 4. Contour du document
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(screenPts[0].x, screenPts[0].y);
+      ctx.lineTo(screenPts[1].x, screenPts[1].y);
+      ctx.lineTo(screenPts[2].x, screenPts[2].y);
+      ctx.lineTo(screenPts[3].x, screenPts[3].y);
+      ctx.closePath();
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+
+      // 5. Poignées aux 4 coins
+      screenPts.forEach((pt, idx) => {
+        const isActive = idx === activeCornerIdx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, isActive ? 17 : 14, 0, Math.PI * 2);
+        ctx.fillStyle = isActive ? "rgba(16, 185, 129, 0.38)" : "rgba(245, 158, 11, 0.28)";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = isActive ? "#10b981" : "#f59e0b";
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // 6. Loupe de précision pendant le déplacement d'un coin (placée du côté opposé au doigt)
+      if (activeCornerIdx !== null) {
+        const srcPt = corners[activeCornerIdx];
+        const scrPt = screenPts[activeCornerIdx];
+        const loupeR = 48;
+        const margin = 10;
+        const loupeX = (scrPt.x < cssW / 2) ? (cssW - loupeR - margin) : (loupeR + margin);
+        const loupeY = loupeR + margin;
+        const zoomFactor = 2.2;
+        const sampleR = loupeR / (scale * zoomFactor);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(loupeX, loupeY, loupeR, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.fillStyle = "#020617";
+        ctx.fillRect(loupeX - loupeR, loupeY - loupeR, loupeR * 2, loupeR * 2);
+
+        const sx = srcPt.x - sampleR;
+        const sy = srcPt.y - sampleR;
+        ctx.drawImage(
+          sourceCanvas,
+          sx, sy, sampleR * 2, sampleR * 2,
+          loupeX - loupeR, loupeY - loupeR, loupeR * 2, loupeR * 2
+        );
+
+        // Viseur en croix au centre de la loupe
+        ctx.strokeStyle = "#10b981";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(loupeX - 16, loupeY);
+        ctx.lineTo(loupeX + 16, loupeY);
+        ctx.moveTo(loupeX, loupeY - 16);
+        ctx.lineTo(loupeX, loupeY + 16);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(loupeX, loupeY, loupeR, 0, Math.PI * 2);
+        ctx.strokeStyle = "#10b981";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function getDocumentScannerPointerCssCoords(e) {
+      const canvas = document.getElementById("doc-scanner-canvas");
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) * (docScannerState.cssW / Math.max(1, rect.width)),
+        y: (e.clientY - rect.top) * (docScannerState.cssH / Math.max(1, rect.height))
+      };
+    }
+
+    function handleDocScannerPointerDown(e) {
+      if (!docScannerState) return;
+      e.preventDefault();
+      const canvas = document.getElementById("doc-scanner-canvas");
+      const pos = getDocumentScannerPointerCssCoords(e);
+      const { offsetX, offsetY, scale, corners } = docScannerState;
+
+      let bestIdx = null;
+      let bestDist = 42; // Zone tactile confortable sur smartphone
+      corners.forEach((p, idx) => {
+        const sx = offsetX + p.x * scale;
+        const sy = offsetY + p.y * scale;
+        const dist = Math.hypot(pos.x - sx, pos.y - sy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+        }
+      });
+
+      if (bestIdx !== null) {
+        docScannerState.activeCornerIdx = bestIdx;
+        docScannerState.activePointerId = e.pointerId;
+        if (canvas && canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+        renderDocumentScannerCanvas();
+      }
+    }
+
+    function handleDocScannerPointerMove(e) {
+      if (!docScannerState || docScannerState.activeCornerIdx === null) return;
+      if (docScannerState.activePointerId !== null && e.pointerId !== docScannerState.activePointerId) return;
+      e.preventDefault();
+
+      const pos = getDocumentScannerPointerCssCoords(e);
+      const { offsetX, offsetY, scale, sourceCanvas, corners, activeCornerIdx } = docScannerState;
+      const nx = Math.min(sourceCanvas.width, Math.max(0, (pos.x - offsetX) / scale));
+      const ny = Math.min(sourceCanvas.height, Math.max(0, (pos.y - offsetY) / scale));
+
+      const oldPt = corners[activeCornerIdx];
+      const testBoth = corners.map((p, i) => i === activeCornerIdx ? { x: nx, y: ny } : p);
+      if (isQuadConvex(testBoth)) {
+        corners[activeCornerIdx] = { x: nx, y: ny };
+      } else {
+        const testX = corners.map((p, i) => i === activeCornerIdx ? { x: nx, y: oldPt.y } : p);
+        const testY = corners.map((p, i) => i === activeCornerIdx ? { x: oldPt.x, y: ny } : p);
+        if (isQuadConvex(testX)) corners[activeCornerIdx] = { x: nx, y: oldPt.y };
+        else if (isQuadConvex(testY)) corners[activeCornerIdx] = { x: oldPt.x, y: ny };
+      }
+
+      renderDocumentScannerCanvas();
+    }
+
+    function handleDocScannerPointerUp(e) {
+      if (!docScannerState) return;
+      if (docScannerState.activePointerId !== null && e.pointerId !== docScannerState.activePointerId) return;
+      docScannerState.activeCornerIdx = null;
+      docScannerState.activePointerId = null;
+      renderDocumentScannerCanvas();
+    }
+
+    let docScannerListenersBound = false;
+    function ensureDocumentScannerListeners() {
+      if (docScannerListenersBound) return;
+      const canvas = document.getElementById("doc-scanner-canvas");
+      if (!canvas) return;
+      canvas.addEventListener("pointerdown", handleDocScannerPointerDown);
+      canvas.addEventListener("pointermove", handleDocScannerPointerMove);
+      canvas.addEventListener("pointerup", handleDocScannerPointerUp);
+      canvas.addEventListener("pointercancel", handleDocScannerPointerUp);
+      window.addEventListener("resize", () => {
+        if (docScannerState) layoutDocumentScannerCanvas();
+      });
+      docScannerListenersBound = true;
+    }
+
+    function rotateDocumentScanner90() {
+      if (!docScannerState) return;
+      const oldCanvas = docScannerState.sourceCanvas;
+      const oldW = oldCanvas.width;
+      const oldH = oldCanvas.height;
+
+      const rotCanvas = document.createElement("canvas");
+      rotCanvas.width = oldH;
+      rotCanvas.height = oldW;
+      const ctx = rotCanvas.getContext("2d");
+      ctx.translate(oldH, 0);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(oldCanvas, 0, 0);
+
+      // Pivoter également les 4 coins de 90° sens horaire et décaler leur ordre (BL devient TL)
+      const rotatedPts = docScannerState.corners.map(p => ({ x: oldH - p.y, y: p.x }));
+      docScannerState.corners = [rotatedPts[3], rotatedPts[0], rotatedPts[1], rotatedPts[2]];
+      docScannerState.sourceCanvas = rotCanvas;
+      layoutDocumentScannerCanvas();
+    }
+
+    function resetDocumentScannerFullFrame() {
+      if (!docScannerState) return;
+      const w = docScannerState.sourceCanvas.width;
+      const h = docScannerState.sourceCanvas.height;
+      docScannerState.corners = [
+        { x: 0, y: 0 },
+        { x: w, y: 0 },
+        { x: w, y: h },
+        { x: 0, y: h }
+      ];
+      renderDocumentScannerCanvas();
+    }
+
+    function applyDocumentScanFilterToImageData(imgData, mode) {
+      if (mode === "original") return;
+      const data = imgData.data;
+      const totalPx = data.length / 4;
+      const step = Math.max(1, Math.floor(totalPx / 25000));
+
+      const histL = new Uint32Array(256);
+      const histR = new Uint32Array(256);
+      const histG = new Uint32Array(256);
+      const histB = new Uint32Array(256);
+      let sampled = 0;
+
+      for (let p = 0; p < totalPx; p += step) {
+        const i = p * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const l = (77 * r + 150 * g + 29 * b) >> 8;
+        histL[l]++;
+        histR[r]++;
+        histG[g]++;
+        histB[b]++;
+        sampled++;
+      }
+
+      const percentile = (hist, pct) => {
+        const target = Math.max(1, Math.floor(sampled * pct));
+        let acc = 0;
+        for (let v = 0; v < 256; v++) {
+          acc += hist[v];
+          if (acc >= target) return v;
+        }
+        return 255;
+      };
+
+      const pLow = Math.min(95, percentile(histL, 0.015));
+      const pHigh = Math.max(145, percentile(histL, 0.88));
+
+      if (mode === "scan_bw") {
+        const range = Math.max(25, pHigh - pLow);
+        const lut = new Uint8ClampedArray(256);
+        for (let v = 0; v < 256; v++) {
+          const t = Math.min(1, Math.max(0, (v - pLow) / range));
+          if (t >= 0.78) {
+            lut[v] = 255;
+          } else {
+            lut[v] = Math.round(Math.pow(t / 0.78, 1.38) * 255);
+          }
+        }
+        for (let i = 0; i < data.length; i += 4) {
+          const l = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
+          const out = lut[l];
+          data[i] = out;
+          data[i + 1] = out;
+          data[i + 2] = out;
+        }
+      } else if (mode === "scan_color") {
+        // Éclaircissement du papier (balance des blancs douce) + renforcement du contraste texte
+        const rW = Math.max(145, percentile(histR, 0.90));
+        const gW = Math.max(145, percentile(histG, 0.90));
+        const bW = Math.max(145, percentile(histB, 0.90));
+        const blackCut = Math.round(pLow * 0.82);
+
+        const buildChannelLut = (wPt) => {
+          const effW = Math.round(wPt * 0.75 + pHigh * 0.25);
+          const denom = Math.max(30, effW - blackCut);
+          const lut = new Uint8ClampedArray(256);
+          for (let v = 0; v < 256; v++) {
+            const norm = Math.min(1, Math.max(0, (v - blackCut) / denom));
+            // Courbe douce : fond clair propre, encres nettes
+            const boosted = norm > 0.86 ? (0.86 + ((norm - 0.86) / 0.14) * 0.14) : Math.pow(norm, 0.96);
+            lut[v] = Math.min(255, Math.max(0, Math.round(boosted * 255)));
+          }
+          return lut;
+        };
+
+        const lutR = buildChannelLut(rW);
+        const lutG = buildChannelLut(gW);
+        const lutB = buildChannelLut(bW);
+
+        for (let i = 0; i < data.length; i += 4) {
+          data[i] = lutR[data[i]];
+          data[i + 1] = lutG[data[i + 1]];
+          data[i + 2] = lutB[data[i + 2]];
+        }
+      }
+    }
+
+    function warpPerspectiveDocument(sourceCanvas, pts, maxDim, filterMode) {
+      const p0 = pts[0], p1 = pts[1], p2 = pts[2], p3 = pts[3];
+      const wTop = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const wBot = Math.hypot(p2.x - p3.x, p2.y - p3.y);
+      const hLeft = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+      const hRight = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+
+      let outW = Math.max(80, Math.round(Math.max(wTop, wBot)));
+      let outH = Math.max(80, Math.round(Math.max(hLeft, hRight)));
+      const limit = maxDim || 1600;
+      if (outW > limit || outH > limit) {
+        const ratio = Math.min(limit / outW, limit / outH);
+        outW = Math.max(80, Math.round(outW * ratio));
+        outH = Math.max(80, Math.round(outH * ratio));
+      }
+
+      const srcW = sourceCanvas.width;
+      const srcH = sourceCanvas.height;
+      const srcCtx = sourceCanvas.getContext("2d");
+      const srcData = srcCtx.getImageData(0, 0, srcW, srcH).data;
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = outW;
+      outCanvas.height = outH;
+      const outCtx = outCanvas.getContext("2d");
+      const outImgData = outCtx.createImageData(outW, outH);
+      const dstData = outImgData.data;
+
+      // Homographie analytique exacte : carré unitaire [0,1]^2 -> quadrilatère (p0, p1, p2, p3)
+      const dx1 = p1.x - p2.x;
+      const dx2 = p3.x - p2.x;
+      const sx = p0.x - p1.x + p2.x - p3.x;
+      const dy1 = p1.y - p2.y;
+      const dy2 = p3.y - p2.y;
+      const sy = p0.y - p1.y + p2.y - p3.y;
+
+      const det = dx1 * dy2 - dx2 * dy1;
+      let g = 0, h = 0;
+      if (Math.abs(det) > 1e-9) {
+        g = (sx * dy2 - sy * dx2) / det;
+        h = (dx1 * sy - dy1 * sx) / det;
+      }
+
+      const a = p1.x - p0.x + g * p1.x;
+      const b = p3.x - p0.x + h * p3.x;
+      const c = p0.x;
+      const d = p1.y - p0.y + g * p1.y;
+      const e = p3.y - p0.y + h * p3.y;
+      const f = p0.y;
+
+      const invW = outW > 1 ? 1 / (outW - 1) : 0;
+      const invH = outH > 1 ? 1 / (outH - 1) : 0;
+      const maxX = srcW - 1;
+      const maxY = srcH - 1;
+
+      for (let y = 0; y < outH; y++) {
+        const v = y * invH;
+        const bvPlusC = b * v + c;
+        const evPlusF = e * v + f;
+        const hvPlus1 = h * v + 1;
+        let dstOffset = y * outW * 4;
+
+        for (let x = 0; x < outW; x++) {
+          const u = x * invW;
+          const denom = g * u + hvPlus1;
+          let srcX = (a * u + bvPlusC) / denom;
+          let srcY = (d * u + evPlusF) / denom;
+
+          if (srcX < 0) srcX = 0;
+          else if (srcX > maxX) srcX = maxX;
+          if (srcY < 0) srcY = 0;
+          else if (srcY > maxY) srcY = maxY;
+
+          const x0 = srcX | 0;
+          const y0 = srcY | 0;
+          const x1 = x0 < maxX ? x0 + 1 : maxX;
+          const y1 = y0 < maxY ? y0 + 1 : maxY;
+          const fx = srcX - x0;
+          const fy = srcY - y0;
+          const ifx = 1 - fx;
+          const ify = 1 - fy;
+
+          const w00 = ifx * ify;
+          const w10 = fx * ify;
+          const w01 = ifx * fy;
+          const w11 = fx * fy;
+
+          const i00 = (y0 * srcW + x0) * 4;
+          const i10 = (y0 * srcW + x1) * 4;
+          const i01 = (y1 * srcW + x0) * 4;
+          const i11 = (y1 * srcW + x1) * 4;
+
+          dstData[dstOffset]     = (srcData[i00]     * w00 + srcData[i10]     * w10 + srcData[i01]     * w01 + srcData[i11]     * w11 + 0.5) | 0;
+          dstData[dstOffset + 1] = (srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11 + 0.5) | 0;
+          dstData[dstOffset + 2] = (srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11 + 0.5) | 0;
+          dstData[dstOffset + 3] = 255;
+          dstOffset += 4;
+        }
+      }
+
+      applyDocumentScanFilterToImageData(outImgData, filterMode);
+      outCtx.putImageData(outImgData, 0, 0);
+      return outCanvas.toDataURL("image/jpeg", 0.85);
+    }
+
+    function finishDocumentScanner(resultUrl) {
+      const modal = document.getElementById("doc-scanner-modal");
+      const busy = document.getElementById("doc-scanner-busy");
+      if (busy) busy.classList.add("hidden");
+      if (modal) modal.classList.add("hidden");
+      document.body.style.overflow = "";
+      const resolver = docScannerState ? docScannerState.resolve : null;
+      docScannerState = null;
+      if (resolver) resolver(resultUrl);
+    }
+
+    function cancelDocumentScanner() {
+      finishDocumentScanner(null);
+    }
+
+    async function keepOriginalFromDocumentScanner() {
+      if (!docScannerState) return;
+      const srcCanvas = docScannerState.sourceCanvas;
+      const maxDim = docScannerState.maxDim || 1600;
+      const rawUrl = srcCanvas.toDataURL("image/jpeg", 0.90);
+      const compressed = await compressImageDataUrl(rawUrl, maxDim, 0.82);
+      finishDocumentScanner(compressed);
+    }
+
+    function confirmDocumentScanner() {
+      if (!docScannerState) return;
+      const busy = document.getElementById("doc-scanner-busy");
+      if (busy) busy.classList.remove("hidden");
+      setTimeout(() => {
+        try {
+          if (!docScannerState) return;
+          const resultUrl = warpPerspectiveDocument(
+            docScannerState.sourceCanvas,
+            docScannerState.corners,
+            docScannerState.maxDim,
+            docScannerState.filterMode
+          );
+          finishDocumentScanner(resultUrl);
+        } catch (err) {
+          keepOriginalFromDocumentScanner();
+        }
+      }, 30);
+    }
+
+    async function openDocumentScannerModal(rawDataUrl, label, maxDim) {
+      try {
+        const img = await loadHtmlImageFromUrl(rawDataUrl);
+        // Normaliser la source à 2000px max pour garantir rapidité et légèreté mémoire
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        const workLimit = 2000;
+        if (w > workLimit || h > workLimit) {
+          const r = Math.min(workLimit / w, workLimit / h);
+          w = Math.round(w * r);
+          h = Math.round(h * r);
+        }
+
+        const srcCanvas = document.createElement("canvas");
+        srcCanvas.width = Math.max(40, w);
+        srcCanvas.height = Math.max(40, h);
+        srcCanvas.getContext("2d").drawImage(img, 0, 0, srcCanvas.width, srcCanvas.height);
+
+        const mx = Math.round(srcCanvas.width * 0.08);
+        const my = Math.round(srcCanvas.height * 0.08);
+
+        return await new Promise((resolve) => {
+          docScannerState = {
+            sourceCanvas: srcCanvas,
+            corners: [
+              { x: mx, y: my },
+              { x: srcCanvas.width - mx, y: my },
+              { x: srcCanvas.width - mx, y: srcCanvas.height - my },
+              { x: mx, y: srcCanvas.height - my }
+            ],
+            activeCornerIdx: null,
+            activePointerId: null,
+            filterMode: getPreferredScanFilter(),
+            maxDim: maxDim || 1600,
+            resolve: resolve
+          };
+
+          ensureDocumentScannerListeners();
+          const fnEl = document.getElementById("doc-scanner-filename");
+          if (fnEl) {
+            fnEl.textContent = (label ? label + " — " : "") + "Placez les 4 coins sur les angles de la feuille";
+          }
+          updateDocumentScannerFilterButtons();
+
+          const modal = document.getElementById("doc-scanner-modal");
+          if (modal) modal.classList.remove("hidden");
+          document.body.style.overflow = "hidden";
+          requestAnimationFrame(() => layoutDocumentScannerCanvas());
+        });
+      } catch (e) {
+        return await compressImageDataUrl(rawDataUrl, maxDim || 1600, 0.82);
+      }
+    }
+
+    async function rescanExistingOtherDoc(idx) {
+      const doc = appState.otherDocs[idx];
+      if (!doc || !doc.imageDataUrl) return;
+      const scanned = await openDocumentScannerModal(doc.imageDataUrl, doc.title || doc.fileName || "Document", 1600);
+      if (scanned) {
+        doc.imageDataUrl = scanned;
+        renderOtherDocs();
+        await saveState();
+        showStatus("Document recadr\u00e9 et sauvegard\u00e9 !");
+      }
+    }
+
+    async function rescanExistingServiceImage(imgIdx) {
+      if (!Array.isArray(appState.serviceSheetImages) || !appState.serviceSheetImages[imgIdx]) return;
+      const scanned = await openDocumentScannerModal(appState.serviceSheetImages[imgIdx], appState.serviceSheetName || "Fiche de prestation", 1600);
+      if (scanned) {
+        appState.serviceSheetImages[imgIdx] = scanned;
+        renderServiceSheetPreview();
+        await saveState();
+        showStatus("Image de la prestation recadr\u00e9e !");
+      }
+    }
+
+    async function rescanExistingTrainImage(trainIdx) {
+      const t = appState.trains[trainIdx];
+      if (!t || !t.documentImageDataUrl) return;
+      const scanned = await openDocumentScannerModal(t.documentImageDataUrl, t.documentName || ("REBU " + (t.case3_trainNo || "")), 1500);
+      if (scanned) {
+        t.documentImageDataUrl = scanned;
+        renderTrainBulletins();
+        await saveState();
+        showStatus("Image du REBU recadr\u00e9e !");
+      }
     }
 
     function compressImageDataUrl(dataUrl, maxDim, quality) {
@@ -4262,8 +5143,9 @@
           '<div>' +
             '<textarea rows="2" placeholder="Note ou remarque sur ce document (optionnel)..." oninput="autoResizeTextarea(this); updateOtherDoc(' + idx + ', \'notes\', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:border-emerald-400 focus:outline-none">' + escapeHtml(doc.notes || "") + '</textarea>' +
           '</div>' +
-          '<div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950 p-2">' +
+          '<div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950 p-2 space-y-2">' +
             '<img src="' + doc.imageDataUrl + '" alt="Autre document" class="w-full rounded-lg object-contain max-h-96 mx-auto" />' +
+            '<button type="button" onclick="rescanExistingOtherDoc(' + idx + ')" class="w-full py-1.5 rounded-lg bg-slate-900 active:bg-slate-800 border border-slate-700 text-[11px] font-bold text-amber-300">&#9986; Recadrer / Scanner cette image</button>' +
           '</div>';
         list.appendChild(card);
       });
@@ -4484,7 +5366,11 @@
       appState.trains.push(newTrain);
       const newIdx = appState.trains.length - 1;
       renderTrainBulletins();
-      await processTrainAttachment(newIdx, file);
+      const ok = await processTrainAttachment(newIdx, file);
+      if (ok === false) {
+        appState.trains.splice(newIdx, 1);
+        renderTrainBulletins();
+      }
       event.target.value = "";
     }
 
@@ -4507,7 +5393,12 @@
           localText = pdfRes.text;
         } else {
           const rawUrl = await readFileAsDataUrl(file);
-          imageDataUrl = await compressImageDataUrl(rawUrl, 1500, 0.82);
+          const scannedUrl = await openDocumentScannerModal(rawUrl, file.name || "Photo REBU", 1500);
+          if (!scannedUrl) {
+            showStatus("Import de la photo REBU annul\u00e9.");
+            return false;
+          }
+          imageDataUrl = scannedUrl;
         }
 
         appState.trains[idx].documentImageDataUrl = imageDataUrl;
@@ -4980,7 +5871,13 @@
           appState.serviceSheetAddedOrder = getNextDocOrder();
         } else {
           const rawUrl = await readFileAsDataUrl(file);
-          imageDataUrl = await compressImageDataUrl(rawUrl, 1600, 0.82);
+          const scannedUrl = await openDocumentScannerModal(rawUrl, file.name || "Photo Prestation", 1600);
+          if (!scannedUrl) {
+            showStatus("Import de la photo annul\u00e9.");
+            event.target.value = "";
+            return;
+          }
+          imageDataUrl = scannedUrl;
           appState.serviceSheetImages = [imageDataUrl];
           appState.serviceSheetName = file.name;
           appState.serviceSheetAddedOrder = getNextDocOrder();
