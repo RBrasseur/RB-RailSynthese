@@ -588,7 +588,7 @@
         <div class="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
           <span>&#9986; Recadrer / Scanner</span>
         </div>
-        <div id="doc-scanner-filename" class="text-[11px] text-slate-400 truncate">Placez les 4 coins sur les angles du document</div>
+        <div id="doc-scanner-filename" class="text-[11px] text-slate-400 truncate">D&eacute;placez les coins ou les c&ocirc;t&eacute;s sur les bords du document</div>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <button type="button" onclick="rotateDocumentScanner90()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 active:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200" title="Pivoter de 90 degr&eacute;s">&#8635; 90&deg;</button>
@@ -4512,12 +4512,121 @@
       renderDocumentScannerCanvas();
     }
 
+    function distancePointToSegment(px, py, ax, ay, bx, by) {
+      const abx = bx - ax;
+      const aby = by - ay;
+      const lenSq = abx * abx + aby * aby;
+      if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+      let t = ((px - ax) * abx + (py - ay) * aby) / lenSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const projX = ax + t * abx;
+      const projY = ay + t * aby;
+      return Math.hypot(px - projX, py - projY);
+    }
+
+    function clampScalarIntervalForLinearBound(val0, dir, minVal, maxVal, bounds) {
+      if (Math.abs(dir) < 1e-9) {
+        if (val0 < minVal - 1e-6 || val0 > maxVal + 1e-6) {
+          bounds.min = 1;
+          bounds.max = -1;
+        }
+        return;
+      }
+      const t1 = (minVal - val0) / dir;
+      const t2 = (maxVal - val0) / dir;
+      const lo = Math.min(t1, t2);
+      const hi = Math.max(t1, t2);
+      if (lo > bounds.min) bounds.min = lo;
+      if (hi < bounds.max) bounds.max = hi;
+    }
+
+    function computeShiftedEdgeCorners(startCorners, edgeIdx, deltaX, deltaY, maxW, maxH) {
+      const i = edgeIdx;
+      const j = (edgeIdx + 1) % 4;
+      const prevIdx = (edgeIdx + 3) % 4;
+      const nextIdx = (edgeIdx + 2) % 4;
+
+      const pi0 = startCorners[i];
+      const pj0 = startCorners[j];
+      const pPrev = startCorners[prevIdx];
+      const pNext = startCorners[nextIdx];
+
+      const ex = pj0.x - pi0.x;
+      const ey = pj0.y - pi0.y;
+      const edgeLen = Math.hypot(ex, ey);
+      if (edgeLen < 1e-3) return null;
+
+      // Normale unitaire perpendiculaire au côté déplacé
+      const nx = -ey / edgeLen;
+      const ny = ex / edgeLen;
+      let d = deltaX * nx + deltaY * ny;
+
+      // Vecteurs des deux côtés adjacents pour faire glisser les 2 coins le long des bords déjà alignés
+      const vix = pi0.x - pPrev.x;
+      const viy = pi0.y - pPrev.y;
+      const viLen = Math.hypot(vix, viy);
+      const vjx = pj0.x - pNext.x;
+      const vjy = pj0.y - pNext.y;
+      const vjLen = Math.hypot(vjx, vjy);
+
+      const denomI = vix * nx + viy * ny;
+      const denomJ = vjx * nx + vjy * ny;
+
+      let dirIx = nx, dirIy = ny, dirJx = nx, dirJy = ny;
+      let useAdjacentSlide = false;
+      if (viLen > 1 && vjLen > 1 && Math.abs(denomI) > 0.25 * viLen && Math.abs(denomJ) > 0.25 * vjLen) {
+        dirIx = vix / denomI;
+        dirIy = viy / denomI;
+        dirJx = vjx / denomJ;
+        dirJy = vjy / denomJ;
+        useAdjacentSlide = true;
+      }
+
+      const bounds = { min: -1e9, max: 1e9 };
+      clampScalarIntervalForLinearBound(pi0.x, dirIx, 0, maxW, bounds);
+      clampScalarIntervalForLinearBound(pi0.y, dirIy, 0, maxH, bounds);
+      clampScalarIntervalForLinearBound(pj0.x, dirJx, 0, maxW, bounds);
+      clampScalarIntervalForLinearBound(pj0.y, dirJy, 0, maxH, bounds);
+
+      // Empêcher le côté déplacé de croiser ou d'écraser le côté opposé (marge min 32px)
+      const minSidePx = 32;
+      if (useAdjacentSlide) {
+        const minFracI = Math.min(0.9, minSidePx / Math.max(1, viLen));
+        const minFracJ = Math.min(0.9, minSidePx / Math.max(1, vjLen));
+        // 1 + d / denomI >= minFracI
+        clampScalarIntervalForLinearBound(1, 1 / denomI, minFracI, 1e6, bounds);
+        clampScalarIntervalForLinearBound(1, 1 / denomJ, minFracJ, 1e6, bounds);
+      }
+
+      if (bounds.min > bounds.max) return null;
+      if (d < bounds.min) d = bounds.min;
+      if (d > bounds.max) d = bounds.max;
+
+      const candI = {
+        x: Math.min(maxW, Math.max(0, pi0.x + d * dirIx)),
+        y: Math.min(maxH, Math.max(0, pi0.y + d * dirIy))
+      };
+      const candJ = {
+        x: Math.min(maxW, Math.max(0, pj0.x + d * dirJx)),
+        y: Math.min(maxH, Math.max(0, pj0.y + d * dirJy))
+      };
+
+      const nextCorners = startCorners.map(p => ({ x: p.x, y: p.y }));
+      nextCorners[i] = candI;
+      nextCorners[j] = candJ;
+
+      if (Math.hypot(candJ.x - candI.x, candJ.y - candI.y) < minSidePx) return null;
+      if (!isQuadConvex(nextCorners)) return null;
+      return nextCorners;
+    }
+
     function renderDocumentScannerCanvas() {
       if (!docScannerState) return;
       const canvas = document.getElementById("doc-scanner-canvas");
       if (!canvas) return;
       const ctx = canvas.getContext("2d");
-      const { dpr, scale, offsetX, offsetY, drawW, drawH, cssW, cssH, sourceCanvas, corners, activeCornerIdx } = docScannerState;
+      const { dpr, scale, offsetX, offsetY, drawW, drawH, cssW, cssH, sourceCanvas, corners, activeCornerIdx, activeEdgeIdx } = docScannerState;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -4569,18 +4678,58 @@
       }
       ctx.restore();
 
-      // 4. Contour du document
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(screenPts[0].x, screenPts[0].y);
-      ctx.lineTo(screenPts[1].x, screenPts[1].y);
-      ctx.lineTo(screenPts[2].x, screenPts[2].y);
-      ctx.lineTo(screenPts[3].x, screenPts[3].y);
-      ctx.closePath();
-      ctx.strokeStyle = "#f59e0b";
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.restore();
+      // 4. Contour du document (avec mise en évidence verte du côté en cours de déplacement)
+      for (let e = 0; e < 4; e++) {
+        const pA = screenPts[e];
+        const pB = screenPts[(e + 1) % 4];
+        const isEdgeActive = (e === activeEdgeIdx);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.lineTo(pB.x, pB.y);
+        ctx.strokeStyle = isEdgeActive ? "#10b981" : "#f59e0b";
+        ctx.lineWidth = isEdgeActive ? 3.5 : 2.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4b. Poignées barrettes au milieu des 4 côtés (pour déplacer directement un côté entier)
+      for (let e = 0; e < 4; e++) {
+        const pA = screenPts[e];
+        const pB = screenPts[(e + 1) % 4];
+        const edgeScrLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+        if (edgeScrLen < 36) continue;
+        const mx = (pA.x + pB.x) / 2;
+        const my = (pA.y + pB.y) / 2;
+        const angle = Math.atan2(pB.y - pA.y, pB.x - pA.x);
+        const isEdgeActive = (e === activeEdgeIdx);
+        const pillHalfLen = Math.min(18, Math.max(10, edgeScrLen * 0.16));
+        const pillHalfThick = isEdgeActive ? 5.5 : 4.2;
+
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(-pillHalfLen, -pillHalfThick, pillHalfLen * 2, pillHalfThick * 2, pillHalfThick);
+        } else {
+          ctx.rect(-pillHalfLen, -pillHalfThick, pillHalfLen * 2, pillHalfThick * 2);
+        }
+        ctx.fillStyle = isEdgeActive ? "#10b981" : "#f59e0b";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#020617";
+        ctx.stroke();
+
+        // Trait blanc central sur la poignée de côté
+        ctx.beginPath();
+        ctx.moveTo(-pillHalfLen * 0.5, 0);
+        ctx.lineTo(pillHalfLen * 0.5, 0);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // 5. Poignées aux 4 coins
       screenPts.forEach((pt, idx) => {
@@ -4601,14 +4750,33 @@
         ctx.restore();
       });
 
-      // 6. Loupe de précision pendant le déplacement d'un coin (placée du côté opposé au doigt)
-      if (activeCornerIdx !== null) {
-        const srcPt = corners[activeCornerIdx];
-        const scrPt = screenPts[activeCornerIdx];
+      // 6. Loupe de précision pendant le déplacement d'un coin OU d'un côté (placée du côté opposé au doigt)
+      if (activeCornerIdx !== null || activeEdgeIdx !== null) {
+        let srcPt = null;
+        let scrPt = null;
+        let edgeAngle = null;
+
+        if (activeCornerIdx !== null) {
+          srcPt = corners[activeCornerIdx];
+          scrPt = screenPts[activeCornerIdx];
+        } else {
+          const i = activeEdgeIdx;
+          const j = (activeEdgeIdx + 1) % 4;
+          srcPt = {
+            x: (corners[i].x + corners[j].x) / 2,
+            y: (corners[i].y + corners[j].y) / 2
+          };
+          scrPt = {
+            x: (screenPts[i].x + screenPts[j].x) / 2,
+            y: (screenPts[i].y + screenPts[j].y) / 2
+          };
+          edgeAngle = Math.atan2(screenPts[j].y - screenPts[i].y, screenPts[j].x - screenPts[i].x);
+        }
+
         const loupeR = 48;
         const margin = 10;
         const loupeX = (scrPt.x < cssW / 2) ? (cssW - loupeR - margin) : (loupeR + margin);
-        const loupeY = loupeR + margin;
+        const loupeY = (scrPt.y < loupeR * 2 + 24) ? (cssH - loupeR - margin) : (loupeR + margin);
         const zoomFactor = 2.2;
         const sampleR = loupeR / (scale * zoomFactor);
 
@@ -4627,15 +4795,28 @@
           loupeX - loupeR, loupeY - loupeR, loupeR * 2, loupeR * 2
         );
 
-        // Viseur en croix au centre de la loupe
+        // Viseur dans la loupe : croix pour un coin, ligne d'alignement pour un côté
         ctx.strokeStyle = "#10b981";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(loupeX - 16, loupeY);
-        ctx.lineTo(loupeX + 16, loupeY);
-        ctx.moveTo(loupeX, loupeY - 16);
-        ctx.lineTo(loupeX, loupeY + 16);
-        ctx.stroke();
+        ctx.lineWidth = 1.6;
+        if (edgeAngle !== null) {
+          ctx.save();
+          ctx.translate(loupeX, loupeY);
+          ctx.rotate(edgeAngle);
+          ctx.beginPath();
+          ctx.moveTo(-loupeR, 0);
+          ctx.lineTo(loupeR, 0);
+          ctx.moveTo(0, -10);
+          ctx.lineTo(0, 10);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(loupeX - 16, loupeY);
+          ctx.lineTo(loupeX + 16, loupeY);
+          ctx.moveTo(loupeX, loupeY - 16);
+          ctx.lineTo(loupeX, loupeY + 16);
+          ctx.stroke();
+        }
         ctx.restore();
 
         ctx.save();
@@ -4666,21 +4847,59 @@
       const pos = getDocumentScannerPointerCssCoords(e);
       const { offsetX, offsetY, scale, corners } = docScannerState;
 
-      let bestIdx = null;
-      let bestDist = 42; // Zone tactile confortable sur smartphone
-      corners.forEach((p, idx) => {
-        const sx = offsetX + p.x * scale;
-        const sy = offsetY + p.y * scale;
-        const dist = Math.hypot(pos.x - sx, pos.y - sy);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIdx = idx;
+      const screenPts = corners.map(p => ({
+        x: offsetX + p.x * scale,
+        y: offsetY + p.y * scale
+      }));
+
+      // 1. Priorité aux 4 coins (zone tactile de 34px autour de chaque coin)
+      let bestCornerIdx = null;
+      let bestCornerDist = 34;
+      screenPts.forEach((sp, idx) => {
+        const dist = Math.hypot(pos.x - sp.x, pos.y - sp.y);
+        if (dist < bestCornerDist) {
+          bestCornerDist = dist;
+          bestCornerIdx = idx;
         }
       });
 
-      if (bestIdx !== null) {
-        docScannerState.activeCornerIdx = bestIdx;
+      if (bestCornerIdx !== null) {
+        docScannerState.activeCornerIdx = bestCornerIdx;
+        docScannerState.activeEdgeIdx = null;
         docScannerState.activePointerId = e.pointerId;
+        if (canvas && canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+        renderDocumentScannerCanvas();
+        return;
+      }
+
+      // 2. Sinon, détection des 4 côtés (sur la poignée centrale OU n'importe où le long du trait)
+      let bestEdgeIdx = null;
+      let bestEdgeDist = 34;
+      for (let eIdx = 0; eIdx < 4; eIdx++) {
+        const pA = screenPts[eIdx];
+        const pB = screenPts[(eIdx + 1) % 4];
+        const midX = (pA.x + pB.x) / 2;
+        const midY = (pA.y + pB.y) / 2;
+        const distMid = Math.hypot(pos.x - midX, pos.y - midY);
+        const distSeg = distancePointToSegment(pos.x, pos.y, pA.x, pA.y, pB.x, pB.y);
+        const effDist = Math.min(distMid * 0.85, distSeg);
+        if (effDist < bestEdgeDist) {
+          bestEdgeDist = effDist;
+          bestEdgeIdx = eIdx;
+        }
+      }
+
+      if (bestEdgeIdx !== null) {
+        docScannerState.activeCornerIdx = null;
+        docScannerState.activeEdgeIdx = bestEdgeIdx;
+        docScannerState.activePointerId = e.pointerId;
+        docScannerState.dragStartImgPos = {
+          x: (pos.x - offsetX) / scale,
+          y: (pos.y - offsetY) / scale
+        };
+        docScannerState.dragStartCorners = corners.map(p => ({ x: p.x, y: p.y }));
         if (canvas && canvas.setPointerCapture) {
           try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
         }
@@ -4689,24 +4908,45 @@
     }
 
     function handleDocScannerPointerMove(e) {
-      if (!docScannerState || docScannerState.activeCornerIdx === null) return;
+      if (!docScannerState) return;
+      if (docScannerState.activeCornerIdx === null && docScannerState.activeEdgeIdx === null) return;
       if (docScannerState.activePointerId !== null && e.pointerId !== docScannerState.activePointerId) return;
       e.preventDefault();
 
       const pos = getDocumentScannerPointerCssCoords(e);
-      const { offsetX, offsetY, scale, sourceCanvas, corners, activeCornerIdx } = docScannerState;
-      const nx = Math.min(sourceCanvas.width, Math.max(0, (pos.x - offsetX) / scale));
-      const ny = Math.min(sourceCanvas.height, Math.max(0, (pos.y - offsetY) / scale));
+      const { offsetX, offsetY, scale, sourceCanvas, corners, activeCornerIdx, activeEdgeIdx } = docScannerState;
 
-      const oldPt = corners[activeCornerIdx];
-      const testBoth = corners.map((p, i) => i === activeCornerIdx ? { x: nx, y: ny } : p);
-      if (isQuadConvex(testBoth)) {
-        corners[activeCornerIdx] = { x: nx, y: ny };
-      } else {
-        const testX = corners.map((p, i) => i === activeCornerIdx ? { x: nx, y: oldPt.y } : p);
-        const testY = corners.map((p, i) => i === activeCornerIdx ? { x: oldPt.x, y: ny } : p);
-        if (isQuadConvex(testX)) corners[activeCornerIdx] = { x: nx, y: oldPt.y };
-        else if (isQuadConvex(testY)) corners[activeCornerIdx] = { x: oldPt.x, y: ny };
+      if (activeCornerIdx !== null) {
+        const nx = Math.min(sourceCanvas.width, Math.max(0, (pos.x - offsetX) / scale));
+        const ny = Math.min(sourceCanvas.height, Math.max(0, (pos.y - offsetY) / scale));
+
+        const oldPt = corners[activeCornerIdx];
+        const testBoth = corners.map((p, i) => i === activeCornerIdx ? { x: nx, y: ny } : p);
+        if (isQuadConvex(testBoth)) {
+          corners[activeCornerIdx] = { x: nx, y: ny };
+        } else {
+          const testX = corners.map((p, i) => i === activeCornerIdx ? { x: nx, y: oldPt.y } : p);
+          const testY = corners.map((p, i) => i === activeCornerIdx ? { x: oldPt.x, y: ny } : p);
+          if (isQuadConvex(testX)) corners[activeCornerIdx] = { x: nx, y: oldPt.y };
+          else if (isQuadConvex(testY)) corners[activeCornerIdx] = { x: oldPt.x, y: ny };
+        }
+      } else if (activeEdgeIdx !== null && docScannerState.dragStartImgPos && docScannerState.dragStartCorners) {
+        const curImgX = (pos.x - offsetX) / scale;
+        const curImgY = (pos.y - offsetY) / scale;
+        const dx = curImgX - docScannerState.dragStartImgPos.x;
+        const dy = curImgY - docScannerState.dragStartImgPos.y;
+
+        const shifted = computeShiftedEdgeCorners(
+          docScannerState.dragStartCorners,
+          activeEdgeIdx,
+          dx,
+          dy,
+          sourceCanvas.width,
+          sourceCanvas.height
+        );
+        if (shifted) {
+          docScannerState.corners = shifted;
+        }
       }
 
       renderDocumentScannerCanvas();
@@ -4716,7 +4956,10 @@
       if (!docScannerState) return;
       if (docScannerState.activePointerId !== null && e.pointerId !== docScannerState.activePointerId) return;
       docScannerState.activeCornerIdx = null;
+      docScannerState.activeEdgeIdx = null;
       docScannerState.activePointerId = null;
+      docScannerState.dragStartImgPos = null;
+      docScannerState.dragStartCorners = null;
       renderDocumentScannerCanvas();
     }
 
@@ -5037,7 +5280,10 @@
               { x: mx, y: srcCanvas.height - my }
             ],
             activeCornerIdx: null,
+            activeEdgeIdx: null,
             activePointerId: null,
+            dragStartImgPos: null,
+            dragStartCorners: null,
             filterMode: getPreferredScanFilter(),
             maxDim: maxDim || 1600,
             resolve: resolve
@@ -5046,7 +5292,7 @@
           ensureDocumentScannerListeners();
           const fnEl = document.getElementById("doc-scanner-filename");
           if (fnEl) {
-            fnEl.textContent = (label ? label + " — " : "") + "Placez les 4 coins sur les angles de la feuille";
+            fnEl.textContent = (label ? label + " — " : "") + "D\u00e9placez les coins ou les c\u00f4t\u00e9s sur les bords du document";
           }
           updateDocumentScannerFilterButtons();
 
