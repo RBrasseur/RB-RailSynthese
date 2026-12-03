@@ -891,9 +891,10 @@
               <div id="decoucher-retour-indemnity-box" class="hidden grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
                 <div>
                   <label class="block text-[10px] font-bold text-emerald-400 mb-0.5 truncate">Pays D&eacute;coucher</label>
-                  <select id="decoucher-zone-select" onchange="syncPayrollOptions()" class="w-full max-w-full min-w-0 bg-slate-900 border border-emerald-600/50 rounded-lg px-2 py-1 text-xs font-bold text-emerald-300 truncate">
-                    <option value="BE">Belgique (52&euro;+68&euro;)</option>
-                    <option value="INT">&Eacute;tranger (92&euro;)</option>
+                  <select id="decoucher-zone-select" onchange="updateDecoucherFieldDirect('decoucherZone', this.value)" class="w-full max-w-full min-w-0 bg-slate-900 border border-emerald-600/50 rounded-lg px-2 py-1 text-xs font-bold text-emerald-300 truncate">
+                    <option value="">&Agrave; choisir (BE / &Eacute;tranger)</option>
+                    <option value="BE">Belgique (Net + Brut)</option>
+                    <option value="INT">&Eacute;tranger (100 % Net)</option>
                   </select>
                 </div>
                 <div class="flex items-end">
@@ -1844,7 +1845,8 @@
       grandRappel: false,
       isHoliday: false,
       decoucherMode: "none",
-      decoucherZone: "BE",
+      decoucherZone: "",
+      decoucherZoneSource: "",
       decoucherLong: false,
       decoucherTravelMin: "",
       decoucherTravelAllerMin: "",
@@ -2243,9 +2245,10 @@
         await promptNewTaskForActivity(actIdx);
       } else {
         updateActivity(actIdx, "type", selectedValue);
-        applyAutoDecoucherDetection("", appState.activities);
+        applyAutoDecoucherDetection("", appState.activities, true);
         syncPayrollUIControlsFromState();
         renderServiceActivities();
+        checkServiceDuration();
         renderPayrollAndMonthlySummary();
         await saveState();
       }
@@ -2589,7 +2592,8 @@
         grandRappel: false,
         isHoliday: false,
         decoucherMode: "none",
-        decoucherZone: "BE",
+        decoucherZone: "",
+        decoucherZoneSource: "",
         decoucherLong: false,
         decoucherTravelMin: "",
         decoucherTravelAllerMin: "",
@@ -3057,6 +3061,10 @@
       const optionsHtml = currentOpTypes.map(op => '<option value="' + escapeHtml(op) + '" ' + (act.type === op ? "selected" : "") + '>' + escapeHtml(op) + '</option>').join("") +
         '<option value="__ADD_NEW_TASK__">+ Ajouter nouvelle t&acirc;che...</option>';
 
+      const decoucherPickerModalHtml = /^(DECUIT3?|UITDEC)$/i.test(String(act.type || "").trim())
+        ? '<div id="act-modal-decoucher-box">' + buildDecoucherPickerHtml() + '</div>'
+        : "";
+
       const locosInputsHtml = showLocos
         ? '<div class="grid grid-cols-2 gap-2.5">' +
             '<div>' +
@@ -3096,6 +3104,7 @@
         '</div>' +
 
         '<div class="p-3.5 space-y-4">' +
+          decoucherPickerModalHtml +
           locosInputsHtml +
 
           '<div>' +
@@ -3596,6 +3605,20 @@
       refreshActivityRowSummaryDOM(idx);
       checkServiceDuration();
       saveState();
+      const act = appState.activities[idx];
+      if (act && field === "location" && /^(DECUIT3?|UITDEC)$/i.test(String(act.type || "").trim())) {
+        if (appState.decoucherZoneSource !== "manual") {
+          const detected = detectHotelZoneFromLocation(val, "");
+          appState.decoucherZone = detected;
+          appState.decoucherZoneSource = detected ? "auto" : "";
+          syncPayrollUIControlsFromState();
+          const box = document.getElementById("act-modal-decoucher-box");
+          if (box) box.innerHTML = buildDecoucherPickerHtml();
+          checkServiceDuration();
+          renderPayrollAndMonthlySummary();
+          saveState();
+        }
+      }
     }
 
     function addServiceActivity() {
@@ -3680,28 +3703,42 @@
         badge.className = "text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60";
         warn.classList.add("hidden");
         if (typeof renderPayrollAndMonthlySummary === "function") renderPayrollAndMonthlySummary();
-        return;
-      }
-
-      const bounds = getPrestationTimeBounds(appState);
-      const effectivePlannedStr = formatMinutesToHHMM(bounds.plannedWorkMin);
-
-      // Ce sont les heures indiquées sur la fiche de service qui comptent (et non l'amplitude brute avec LEASE)
-      if (expectedStr !== "") {
-        badge.innerHTML = "Dur&eacute;e fiche: " + expectedStr.padStart(5, "0");
-        badge.className = "text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60";
-        warn.classList.add("hidden");
       } else {
-        badge.innerHTML = "Dur&eacute;e calc: " + effectivePlannedStr;
-        badge.className = "text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60";
-        warn.classList.add("hidden");
+        const bounds = getPrestationTimeBounds(appState);
+        const effectivePlannedStr = formatMinutesToHHMM(bounds.plannedWorkMin);
+
+        // Ce sont les heures indiquées sur la fiche de service qui comptent (et non l'amplitude brute avec LEASE)
+        if (expectedStr !== "") {
+          badge.innerHTML = "Dur&eacute;e fiche: " + expectedStr.padStart(5, "0");
+          badge.className = "text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60";
+          warn.classList.add("hidden");
+        } else {
+          badge.innerHTML = "Dur&eacute;e calc: " + effectivePlannedStr;
+          badge.className = "text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60";
+          warn.classList.add("hidden");
+        }
+
+        if (typeof syncPrestationFromSyntheseToVigie === "function") {
+          syncPrestationFromSyntheseToVigie();
+        }
+        if (typeof renderPayrollAndMonthlySummary === "function") {
+          renderPayrollAndMonthlySummary();
+        }
       }
 
-      if (typeof syncPrestationFromSyntheseToVigie === "function") {
-        syncPrestationFromSyntheseToVigie();
-      }
-      if (typeof renderPayrollAndMonthlySummary === "function") {
-        renderPayrollAndMonthlySummary();
+      if (warn) {
+        const decCheck = calculateDecoucherDetails(appState);
+        if (decCheck.zoneMissing) {
+          warn.innerHTML =
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<span><strong>&#9888; D&eacute;coucher :</strong> Pays de l&rsquo;h&ocirc;tel non d&eacute;fini (Belgique = net+brut / &Eacute;tranger = 100 % net).</span>' +
+              '<div class="flex gap-1.5">' +
+                '<button type="button" onclick="updateDecoucherFieldDirect(\'decoucherZone\', \'BE\')" class="px-2 py-1 rounded bg-amber-500 text-slate-950 font-bold text-[10px]">Belgique</button>' +
+                '<button type="button" onclick="updateDecoucherFieldDirect(\'decoucherZone\', \'INT\')" class="px-2 py-1 rounded bg-sky-500 text-slate-950 font-bold text-[10px]">&Eacute;tranger</button>' +
+              '</div>' +
+            '</div>';
+          warn.classList.remove("hidden");
+        }
       }
     }
 
@@ -6580,6 +6617,10 @@
     }
 
     async function generateAndDownloadPDF() {
+      if (calculateDecoucherDetails(appState).zoneMissing) {
+        const ok = confirm("Attention : le pays du d\u00e9coucher (Belgique ou \u00c9tranger) n'est pas encore s\u00e9lectionn\u00e9. L'indemnit\u00e9 restera \u00e0 0 \u20ac sur le PDF.\n\nContinuer quand m\u00eame ?");
+        if (!ok) { togglePrestationCalcOptions(true); return; }
+      }
       const meta = getServicePdfExportMeta();
       showStatus("G\u00e9n\u00e9ration du PDF \"" + meta.fileName + "\" en cours...");
       try {
@@ -6629,6 +6670,10 @@
     }
 
     async function triggerConfiguredCloudExport() {
+      if (calculateDecoucherDetails(appState).zoneMissing) {
+        const ok = confirm("Attention : le pays du d\u00e9coucher (Belgique ou \u00c9tranger) n'est pas encore s\u00e9lectionn\u00e9. L'indemnit\u00e9 restera \u00e0 0 \u20ac sur le PDF.\n\nContinuer quand m\u00eame ?");
+        if (!ok) { togglePrestationCalcOptions(true); return; }
+      }
       const meta = getServicePdfExportMeta();
       const target = localStorage.getItem("railsynthese_cloud_target") || "gdrive_share";
       const webhookUrl = (localStorage.getItem("railsynthese_cloud_webhook_url") || "").trim();
@@ -7229,14 +7274,108 @@
       return Boolean(isGrandRappel) ? 100 : 0;
     }
 
+    const FOREIGN_HOTEL_CODES = new Set([
+      "TGR", "TERG", "WPY", "CFH", "SOM", "THV", "MTM", "UCK", "HAY", "BSG",
+      "AUL", "BET", "LUX", "AAC", "RSD", "VLO", "BSL"
+    ]);
+
+    const FOREIGN_HOTEL_KEYWORDS = [
+      "tergnier", "woippy", "thionville", "montmedy", "uckange", "hayange",
+      "busigny", "calais", "frethun", "somain", "aulnoye", "maubeuge", "jeumont",
+      "valenciennes", "lille", "dunkerque", "forbach", "metz", "bettembourg",
+      "rodange", "esch", "aachen", "aix la chapelle", "cologne", "koln",
+      "roosendaal", "venlo", "rotterdam", "maastricht", "bale", "basel", "basle",
+      "france", "allemagne", "pays bas", "suisse", "grand duche"
+    ];
+
+    function detectHotelZoneFromLocation(locationStr, rawText) {
+      const loc = String(locationStr || "").trim();
+      if (loc) {
+        const upperTokens = loc.toUpperCase().split(/[\s\-\/,;()]+/).filter(Boolean);
+        for (const tok of upperTokens) {
+          if (FOREIGN_HOTEL_CODES.has(tok)) return "INT";
+        }
+
+        const normLoc = normStr(loc);
+        const hasForeignKw = FOREIGN_HOTEL_KEYWORDS.some(kw => normLoc.includes(kw)) ||
+          (/\bluxembourg\b/.test(normLoc) && !normLoc.includes("bruxelles"));
+        if (hasForeignKw) return "INT";
+
+        for (const tok of upperTokens) {
+          if (BASE_STATIONS[tok] && !FOREIGN_HOTEL_CODES.has(tok)) {
+            return "BE";
+          }
+        }
+      }
+
+      if (rawText) {
+        const m = String(rawText).match(/(?:UITDEC|DECUIT3?)[^\n]{0,80}/i);
+        if (m) {
+          const seg = normStr(m[0]);
+          if (FOREIGN_HOTEL_KEYWORDS.some(kw => seg.includes(kw))) return "INT";
+        }
+      }
+
+      return "";
+    }
+
+    function buildDecoucherPickerHtml() {
+      const zone = (appState.decoucherZone === "BE" || appState.decoucherZone === "INT") ? appState.decoucherZone : "";
+      const isLong = Boolean(appState.decoucherLong);
+      const isSameDay = appState.decoucherMode === "lit_2_meme_jour";
+      const isMissing = !zone && (appState.decoucherMode === "retour_lit2" || appState.decoucherMode === "lit_2_meme_jour" || appState.decoucherMode === "aller_lit1");
+      const srcBadge = zone
+        ? (appState.decoucherZoneSource === "manual"
+            ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">Manuel</span>'
+            : '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold">Auto</span>')
+        : '<span class="px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-200 text-[9px] font-bold">&#9888; \u00c0 choisir</span>';
+
+      const borderCls = isMissing ? "bg-rose-950/50 border-rose-500/70" : "bg-sky-950/40 border-sky-500/50";
+      const beLabel = (isLong && !isSameDay) ? "Belgique (78\u20ac net + 102\u20ac brut)" : "Belgique (52\u20ac net + 68\u20ac brut)";
+      const intLabel = (isLong && !isSameDay) ? "\u00c9tranger (138\u20ac net)" : "\u00c9tranger (92\u20ac net)";
+
+      return '<div class="border rounded-xl p-3 space-y-2 ' + borderCls + '">' +
+        '<div class="flex items-center justify-between gap-2">' +
+          '<span class="text-[11px] font-bold uppercase ' + (isMissing ? "text-rose-300" : "text-sky-300") + '">Pays &amp; Type de d&eacute;coucher</span>' +
+          srcBadge +
+        '</div>' +
+        '<div class="grid grid-cols-2 gap-2">' +
+          '<select onchange="updateDecoucherFieldDirect(\'decoucherZone\', this.value)" class="w-full bg-slate-950 border ' + (isMissing ? "border-rose-500 text-rose-200" : "border-sky-500/60 text-white") + ' rounded-xl px-2.5 py-2 text-xs font-bold">' +
+            '<option value="" ' + (!zone ? "selected" : "") + '>\u00c0 choisir (BE / \u00c9tranger)</option>' +
+            '<option value="BE" ' + (zone === "BE" ? "selected" : "") + '>' + beLabel + '</option>' +
+            '<option value="INT" ' + (zone === "INT" ? "selected" : "") + '>' + intLabel + '</option>' +
+          '</select>' +
+          (isSameDay
+            ? '<div class="flex items-center justify-center bg-slate-950 border border-slate-700 rounded-xl px-2 text-[11px] font-bold text-slate-400">Lit 2 : Court (&le; 24h)</div>'
+            : '<select onchange="updateDecoucherFieldDirect(\'decoucherLong\', this.value === \'long\')" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-amber-300">' +
+                '<option value="short" ' + (!isLong ? "selected" : "") + '>Court (&le; 24h)</option>' +
+                '<option value="long" ' + (isLong ? "selected" : "") + '>Long (&gt; 24h)</option>' +
+              '</select>') +
+        '</div>' +
+      '</div>';
+    }
+
+    function updateDecoucherFieldDirect(field, val) {
+      appState[field] = val;
+      if (field === "decoucherZone") {
+        appState.decoucherZoneSource = val ? "manual" : "";
+      }
+      syncPayrollUIControlsFromState();
+      const box = document.getElementById("act-modal-decoucher-box");
+      if (box) box.innerHTML = buildDecoucherPickerHtml();
+      if (typeof syncPrestationFromSyntheseToVigie === "function") syncPrestationFromSyntheseToVigie();
+      checkServiceDuration();
+      renderPayrollAndMonthlySummary();
+      saveState();
+    }
+
     // Détection automatique de UITDEC (Départ découcher -> aller_lit1) et DECUIT (Retour découcher -> retour_lit2 = journée de la prime)
-    function applyAutoDecoucherDetection(rawText, activities) {
+    function applyAutoDecoucherDetection(rawText, activities, isManualEdit) {
       const txt = String(rawText || "");
       const acts = Array.isArray(activities) ? activities : [];
 
       const hasUitdecInText = /\bUITDEC\b/i.test(txt);
       const hasDecuitInText = /\bDECUIT3?\b/i.test(txt);
-
       const uitdecAct = acts.find(a => /^UITDEC$/i.test(String(a.type || "").trim()));
       const decuitAct = acts.find(a => /^DECUIT3?$/i.test(String(a.type || "").trim()));
 
@@ -7252,9 +7391,7 @@
         if (decuitAct && decuitAct.startTime && decuitAct.endTime && !appState.decoucherTravelMin) {
           const s = parseHHMMToMinutes(decuitAct.startTime);
           const e = parseHHMMToMinutes(decuitAct.endTime);
-          if (s !== null && e !== null) {
-            appState.decoucherTravelMin = String(spanMinutesBetween(s, e));
-          }
+          if (s !== null && e !== null) appState.decoucherTravelMin = String(spanMinutesBetween(s, e));
         }
       } else if (hasUitdec) {
         // UITDEC inscrit sur la fiche = Départ en découcher -> 0 € de prime sur cette journée (comptée au retour DECUIT)
@@ -7262,11 +7399,25 @@
         if (uitdecAct && uitdecAct.startTime && uitdecAct.endTime && !appState.decoucherTravelMin) {
           const s = parseHHMMToMinutes(uitdecAct.startTime);
           const e = parseHHMMToMinutes(uitdecAct.endTime);
-          if (s !== null && e !== null) {
-            appState.decoucherTravelMin = String(spanMinutesBetween(s, e));
-          }
+          if (s !== null && e !== null) appState.decoucherTravelMin = String(spanMinutesBetween(s, e));
         }
       }
+
+      if (appState.decoucherZoneSource === "manual") return;
+
+      const refAct = decuitAct || uitdecAct;
+      if (!refAct) return;
+
+      // En encodage manuel, ne pas forcer "BE" sur la gare par défaut "GLI"
+      if (isManualEdit && (!refAct.location || refAct.location.trim().toUpperCase() === "GLI")) {
+        appState.decoucherZone = "";
+        appState.decoucherZoneSource = "";
+        return;
+      }
+
+      const detected = detectHotelZoneFromLocation(refAct.location, txt);
+      appState.decoucherZone = detected;
+      appState.decoucherZoneSource = detected ? "auto" : "";
     }
 
     // 7. GESTION DES DECOUCHERS (UITDEC / DECUIT / Indicateur visuel "Lit")
@@ -7287,7 +7438,16 @@
         else if (hasUitdec) mode = "aller_lit1";
       }
 
-      const zone = st.decoucherZone || "BE";
+      let zone = (st.decoucherZone === "BE" || st.decoucherZone === "INT") ? st.decoucherZone : "";
+      if (!zone && mode !== "none" && acts.length > 0 && st.decoucherZoneSource !== "manual") {
+        const refAct = acts.find(a => /^DECUIT3?$/i.test(String(a.type || "").trim())) ||
+                       acts.find(a => /^UITDEC$/i.test(String(a.type || "").trim()));
+        if (refAct && refAct.location && refAct.location.trim().toUpperCase() !== "GLI") {
+          zone = detectHotelZoneFromLocation(refAct.location, "");
+        }
+      }
+
+      const zoneMissing = (mode === "retour_lit2" || mode === "lit_2_meme_jour") && zone !== "BE" && zone !== "INT";
       const isLong = Boolean(st.decoucherLong);
       const rawTravelMin = Math.max(0, parseInt(st.decoucherTravelMin, 10) || 0);
       const rawAllerMin = Math.max(0, parseInt(st.decoucherTravelAllerMin, 10) || 0);
@@ -7299,7 +7459,9 @@
         const payableTravelMin = Math.max(0, rawTravelMin - 30);
         return {
           mode,
-          label: "UITDEC (Départ découcher : trajet >30m = " + payableTravelMin + "m, 0 € sur aller)",
+          zone,
+          zoneMissing: false,
+          label: "UITDEC (D\u00e9part d\u00e9coucher : trajet >30m = " + payableTravelMin + "m, 0 \u20ac sur aller)",
           countedDecoucher: 0,
           payableTravelMin,
           addedWorkMin: addTravelToWork ? payableTravelMin : 0,
@@ -7320,15 +7482,17 @@
         if (zone === "BE") {
           indemnityNet = isLong ? 78 : 52;
           indemnityBrut = isLong ? 102 : 68;
-        } else {
+        } else if (zone === "INT") {
           indemnityNet = isLong ? 138 : 92;
           indemnityBrut = 0;
         }
+        const zoneLabel = zone === "BE" ? "Belgique" : (zone === "INT" ? "\u00c9tranger" : "Pays \u00e0 choisir !");
         return {
           mode,
           zone,
+          zoneMissing,
           isLong,
-          label: "DECUIT (Retour " + (zone === "BE" ? "Belgique" : "Étranger") + (isLong ? " Long >24h" : " Court <=24h") + ")",
+          label: "DECUIT (" + zoneLabel + (zoneMissing ? "" : (isLong ? " Long >24h" : " Court <=24h")) + ")",
           countedDecoucher: 1,
           payableTravelMin,
           addedWorkMin: addTravelToWork ? payableTravelMin : 0,
@@ -7368,14 +7532,16 @@
           secondPrestationPetitMatinBrut = calculatePetitMatinBonus(p2Start).amountBrut;
         }
 
-        const indemnityNet = zone === "BE" ? 52 : 92;
+        const indemnityNet = zone === "BE" ? 52 : (zone === "INT" ? 92 : 0);
         const indemnityBrut = zone === "BE" ? 68 : 0;
+        const zoneLabel = zone === "BE" ? "BE" : (zone === "INT" ? "\u00c9tranger" : "Pays \u00e0 choisir !");
 
         return {
           mode,
           zone,
+          zoneMissing,
           isLong: false,
-          label: "Lit 2 (Aller-retour même jour • Court <=24h " + (zone === "BE" ? "BE" : "Étranger") + ")",
+          label: "Lit 2 (A/R m\u00eame jour \u2022 " + zoneLabel + ")",
           countedDecoucher: 1,
           payableTravelMin,
           addedWorkMin: addTravelToWork ? payableTravelMin : 0,
@@ -7391,6 +7557,8 @@
 
       return {
         mode: "none",
+        zone: "",
+        zoneMissing: false,
         label: "Aucun",
         countedDecoucher: 0,
         payableTravelMin: 0,
@@ -7577,6 +7745,17 @@
       let monthDecoucherBrut = 0;
       let monthDecoucherNet = 0;
 
+      let monthPetitMatinCount = 0;
+      let monthPertCount = 0;
+      let monthRealtimeCount = 0;
+      let monthGrandRappelCount = 0;
+      let monthDecouchersBECount = 0;
+      let monthDecouchersBENet = 0;
+      let monthDecouchersBEBrut = 0;
+      let monthDecouchersINTCount = 0;
+      let monthDecouchersINTNet = 0;
+      let monthDecouchersMissingCount = 0;
+
       const weeklyTotals = {};
 
       monthStates.forEach(st => {
@@ -7594,6 +7773,23 @@
         monthGrandRappelBrut += m.grandRappelBrut;
         monthDecoucherBrut += m.decoucher.indemnityBrut;
         monthDecoucherNet += m.decoucher.indemnityNet;
+
+        if (m.petitMatin.amountBrut > 0) monthPetitMatinCount += Math.round(m.petitMatin.amountBrut / 50);
+        if (m.pert.amountBrut > 0) monthPertCount++;
+        if (m.realtimeRegimeB.amountBrut > 0) monthRealtimeCount++;
+        if (m.grandRappelBrut > 0) monthGrandRappelCount++;
+        if (m.decoucher.countedDecoucher > 0) {
+          if (m.decoucher.zone === "INT") {
+            monthDecouchersINTCount += m.decoucher.countedDecoucher;
+            monthDecouchersINTNet += m.decoucher.indemnityNet;
+          } else if (m.decoucher.zone === "BE") {
+            monthDecouchersBECount += m.decoucher.countedDecoucher;
+            monthDecouchersBENet += m.decoucher.indemnityNet;
+            monthDecouchersBEBrut += m.decoucher.indemnityBrut;
+          } else {
+            monthDecouchersMissingCount += m.decoucher.countedDecoucher;
+          }
+        }
 
         const dObj = parseDDMMYYYYToDate(st.serviceDate);
         const wkKey = getISOWeekKey(dObj);
@@ -7632,6 +7828,16 @@
         monthGrandRappelBrut,
         monthDecoucherBrut,
         monthDecoucherNet,
+        monthPetitMatinCount,
+        monthPertCount,
+        monthRealtimeCount,
+        monthGrandRappelCount,
+        monthDecouchersBECount,
+        monthDecouchersBENet,
+        monthDecouchersBEBrut,
+        monthDecouchersINTCount,
+        monthDecouchersINTNet,
+        monthDecouchersMissingCount,
         totalMonthBrut: monthPetitMatinBrut + monthPertBrut + monthRealtimeBrut + monthGrandRappelBrut + monthDecoucherBrut,
         totalMonthNet: monthDecoucherNet,
         weeklyTotals,
@@ -7692,7 +7898,7 @@
       if (decRetourInp) decRetourInp.value = appState.decoucherTravelRetourMin || "";
       if (decRestInp) decRestInp.value = appState.decoucherRestHours || "";
       if (chkAddTravel) chkAddTravel.checked = Boolean(appState.decoucherAddTravel);
-      if (decZoneSel) decZoneSel.value = appState.decoucherZone || "BE";
+      if (decZoneSel) decZoneSel.value = (appState.decoucherZone === "BE" || appState.decoucherZone === "INT") ? appState.decoucherZone : "";
       if (chkDecLong) chkDecLong.checked = Boolean(appState.decoucherLong);
       if (secStartInp) secStartInp.value = appState.secondPrestationStart || "";
       if (secEndInp) secEndInp.value = appState.secondPrestationEnd || "";
@@ -7846,7 +8052,10 @@
                 (m.decoucher.countedDecoucher > 0 ? ' : ' + m.decoucher.indemnityNet + ' &euro; net' + (m.decoucher.indemnityBrut > 0 ? ' + ' + m.decoucher.indemnityBrut + ' &euro; brut' : '') : '') +
                 '</span>'
               : '') +
-          '</div>';
+          '</div>' +
+          ((m.decoucher.mode === "retour_lit2" || m.decoucher.mode === "lit_2_meme_jour")
+            ? '<div class="pt-1">' + buildDecoucherPickerHtml() + '</div>'
+            : '');
       }
 
       const monthly = computeMonthlyAndContractAggregation(targetYM);
@@ -7917,10 +8126,22 @@
               '<div class="text-sm font-bold text-rose-400">' + formatMinutesToHHMM(monthly.totalRetainedOvertimeMin) + '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-[11px] font-mono space-y-1 text-slate-300">' +
+          '<div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-[11px] font-mono space-y-1.5 text-slate-300">' +
             '<div class="flex justify-between"><span>Prestations comptabilis&eacute;es sur le mois :</span><strong class="text-white">' + monthly.prestationsCount + ' prestation(s) (' + formatMinutesToHHMM(monthly.monthWorkMin) + ')</strong></div>' +
             '<div class="flex justify-between"><span>D&eacute;tail HS (&gt;10h/j | &gt;46h/sem | &gt;38h moy.) :</span><span class="text-amber-300">' + formatMinutesToHHMM(monthly.monthDailyOvertimeMin) + ' | ' + formatMinutesToHHMM(monthly.monthWeeklyOvertimeMin) + ' | ' + formatMinutesToHHMM(monthly.over38AverageTotalMin) + '</span></div>' +
-            '<div class="flex justify-between border-t border-slate-800 pt-1"><span>Total Primes &amp; Indemnit&eacute;s du mois :</span><strong class="text-emerald-400">' + monthly.totalMonthBrut + ' &euro; brut + ' + monthly.totalMonthNet + ' &euro; net</strong></div>' +
+            '<div class="border-t border-slate-800 pt-1.5 space-y-1 text-[10px]">' +
+              '<div class="text-[10px] font-bold uppercase text-amber-400">D&eacute;tail des Primes &amp; Indemnit&eacute;s du mois :</div>' +
+              '<div class="flex justify-between"><span>&bull; Petit Matin (' + monthly.monthPetitMatinCount + ') :</span><span class="' + (monthly.monthPetitMatinBrut > 0 ? "text-amber-300 font-bold" : "text-slate-500") + '">' + monthly.monthPetitMatinBrut + ' &euro; brut</span></div>' +
+              '<div class="flex justify-between"><span>&bull; Flexibilit&eacute; PERT &mdash; R&eacute;gime A (' + monthly.monthPertCount + ') :</span><span class="' + (monthly.monthPertBrut > 0 ? "text-amber-300 font-bold" : "text-slate-500") + '">' + monthly.monthPertBrut + ' &euro; brut</span></div>' +
+              '<div class="flex justify-between"><span>&bull; Flexibilit&eacute; Real-Time &mdash; R&eacute;gime B (' + monthly.monthRealtimeCount + ') :</span><span class="' + (monthly.monthRealtimeBrut > 0 ? "text-sky-300 font-bold" : "text-slate-500") + '">' + monthly.monthRealtimeBrut + ' &euro; brut</span></div>' +
+              '<div class="flex justify-between"><span>&bull; Grand Rappel (' + monthly.monthGrandRappelCount + ') :</span><span class="' + (monthly.monthGrandRappelBrut > 0 ? "text-rose-300 font-bold" : "text-slate-500") + '">' + monthly.monthGrandRappelBrut + ' &euro; brut</span></div>' +
+              '<div class="flex justify-between"><span>&bull; D&eacute;couchers Belgique (' + monthly.monthDecouchersBECount + ') :</span><span class="' + ((monthly.monthDecouchersBENet + monthly.monthDecouchersBEBrut) > 0 ? "text-emerald-300 font-bold" : "text-slate-500") + '">' + monthly.monthDecouchersBENet + ' &euro; net + ' + monthly.monthDecouchersBEBrut + ' &euro; brut</span></div>' +
+              '<div class="flex justify-between"><span>&bull; D&eacute;couchers &Eacute;tranger (' + monthly.monthDecouchersINTCount + ') :</span><span class="' + (monthly.monthDecouchersINTNet > 0 ? "text-emerald-300 font-bold" : "text-slate-500") + '">' + monthly.monthDecouchersINTNet + ' &euro; net (0 &euro; brut)</span></div>' +
+              (monthly.monthDecouchersMissingCount > 0
+                ? '<div class="text-rose-400 font-bold text-[10px]">&#9888; ' + monthly.monthDecouchersMissingCount + ' d&eacute;coucher(s) sans pays d&eacute;fini dans ce mois (0 &euro; comptabilis&eacute;).</div>'
+                : '') +
+            '</div>' +
+            '<div class="flex justify-between border-t border-slate-800 pt-1.5 text-[11px]"><span>Total Primes &amp; Indemnit&eacute;s du mois :</span><strong class="text-emerald-400">' + monthly.totalMonthBrut + ' &euro; brut + ' + monthly.totalMonthNet + ' &euro; net</strong></div>' +
           '</div>';
       }
     }
@@ -10518,640 +10739,6 @@ function updateLiveVigieAlertBanner(activeDayNum) {
 }
 
 </script>
-  <!-- PATCH V20 : Détection auto Découcher BE/Étranger + Choix manuel + Alerte oubli + Détail Primes Mensuelles -->
-  <script>
-  (function () {
-    const FOREIGN_HOTEL_CODES = new Set([
-      "TGR", "TERG", "WPY", "CFH", "SOM", "THV", "MTM", "UCK", "HAY", "BSG",
-      "AUL", "BET", "LUX", "AAC", "RSD", "VLO", "BSL"
-    ]);
-
-    const FOREIGN_HOTEL_KEYWORDS = [
-      "tergnier", "woippy", "thionville", "montmedy", "uckange", "hayange",
-      "busigny", "calais", "frethun", "somain", "aulnoye", "maubeuge", "jeumont",
-      "valenciennes", "lille", "dunkerque", "forbach", "metz", "bettembourg",
-      "rodange", "esch", "aachen", "aix la chapelle", "cologne", "koln",
-      "roosendaal", "venlo", "rotterdam", "maastricht", "bale", "basel", "basle",
-      "france", "allemagne", "pays bas", "suisse", "grand duche"
-    ];
-
-    if (typeof appState === "object" && appState) {
-      if (appState.decoucherMode === "none") appState.decoucherZone = "";
-      if (appState.decoucherZoneSource === undefined) appState.decoucherZoneSource = "";
-    }
-
-    // Mettre à jour le sélecteur dans le panneau Options
-    const decZoneSelInit = document.getElementById("decoucher-zone-select");
-    if (decZoneSelInit) {
-      decZoneSelInit.innerHTML =
-        '<option value="">\u00c0 choisir (BE / \u00c9tranger)</option>' +
-        '<option value="BE">Belgique (Net + Brut)</option>' +
-        '<option value="INT">\u00c9tranger (100 % Net)</option>';
-      decZoneSelInit.onchange = function () {
-        updateDecoucherFieldDirect("decoucherZone", this.value);
-      };
-    }
-
-    window.detectHotelZoneFromLocation = function (locationStr, rawText) {
-      const loc = String(locationStr || "").trim();
-      if (loc) {
-        const upperTokens = loc.toUpperCase().split(/[\s\-\/,;()]+/).filter(Boolean);
-        for (const tok of upperTokens) {
-          if (FOREIGN_HOTEL_CODES.has(tok)) return "INT";
-        }
-
-        const normLoc = normStr(loc);
-        const hasForeignKw = FOREIGN_HOTEL_KEYWORDS.some(kw => normLoc.includes(kw)) ||
-          (/\bluxembourg\b/.test(normLoc) && !normLoc.includes("bruxelles"));
-        if (hasForeignKw) return "INT";
-
-        for (const tok of upperTokens) {
-          if (BASE_STATIONS[tok] && !FOREIGN_HOTEL_CODES.has(tok)) {
-            return "BE";
-          }
-        }
-      }
-
-      if (rawText) {
-        const m = String(rawText).match(/(?:UITDEC|DECUIT3?)[^\n]{0,80}/i);
-        if (m) {
-          const seg = normStr(m[0]);
-          if (FOREIGN_HOTEL_KEYWORDS.some(kw => seg.includes(kw))) return "INT";
-        }
-      }
-
-      return "";
-    };
-
-    window.buildDecoucherPickerHtmlV20 = function () {
-      const zone = (appState.decoucherZone === "BE" || appState.decoucherZone === "INT") ? appState.decoucherZone : "";
-      const isLong = Boolean(appState.decoucherLong);
-      const isSameDay = appState.decoucherMode === "lit_2_meme_jour";
-      const isMissing = !zone && (appState.decoucherMode === "retour_lit2" || appState.decoucherMode === "lit_2_meme_jour" || appState.decoucherMode === "aller_lit1");
-      const srcBadge = zone
-        ? (appState.decoucherZoneSource === "manual"
-            ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">Manuel</span>'
-            : '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold">Auto</span>')
-        : '<span class="px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-200 text-[9px] font-bold">&#9888; \u00c0 choisir</span>';
-
-      const borderCls = isMissing ? "bg-rose-950/50 border-rose-500/70" : "bg-sky-950/40 border-sky-500/50";
-      const beLabel = (isLong && !isSameDay) ? "Belgique (78\u20ac net + 102\u20ac brut)" : "Belgique (52\u20ac net + 68\u20ac brut)";
-      const intLabel = (isLong && !isSameDay) ? "\u00c9tranger (138\u20ac net)" : "\u00c9tranger (92\u20ac net)";
-
-      return '<div class="border rounded-xl p-3 space-y-2 ' + borderCls + '">' +
-        '<div class="flex items-center justify-between gap-2">' +
-          '<span class="text-[11px] font-bold uppercase ' + (isMissing ? "text-rose-300" : "text-sky-300") + '">Pays &amp; Type de d&eacute;coucher</span>' +
-          srcBadge +
-        '</div>' +
-        '<div class="grid grid-cols-2 gap-2">' +
-          '<select onchange="updateDecoucherFieldDirect(\'decoucherZone\', this.value)" class="w-full bg-slate-950 border ' + (isMissing ? "border-rose-500 text-rose-200" : "border-sky-500/60 text-white") + ' rounded-xl px-2.5 py-2 text-xs font-bold">' +
-            '<option value="" ' + (!zone ? "selected" : "") + '>\u00c0 choisir (BE / \u00c9tranger)</option>' +
-            '<option value="BE" ' + (zone === "BE" ? "selected" : "") + '>' + beLabel + '</option>' +
-            '<option value="INT" ' + (zone === "INT" ? "selected" : "") + '>' + intLabel + '</option>' +
-          '</select>' +
-          (isSameDay
-            ? '<div class="flex items-center justify-center bg-slate-950 border border-slate-700 rounded-xl px-2 text-[11px] font-bold text-slate-400">Lit 2 : Court (&le; 24h)</div>'
-            : '<select onchange="updateDecoucherFieldDirect(\'decoucherLong\', this.value === \'long\')" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-amber-300">' +
-                '<option value="short" ' + (!isLong ? "selected" : "") + '>Court (&le; 24h)</option>' +
-                '<option value="long" ' + (isLong ? "selected" : "") + '>Long (&gt; 24h)</option>' +
-              '</select>') +
-        '</div>' +
-      '</div>';
-    };
-
-    window.updateDecoucherFieldDirect = function (field, val) {
-      appState[field] = val;
-      if (field === "decoucherZone") {
-        appState.decoucherZoneSource = val ? "manual" : "";
-      }
-      syncPayrollUIControlsFromState();
-      const box = document.getElementById("act-modal-decoucher-box");
-      if (box) box.innerHTML = buildDecoucherPickerHtmlV20();
-      if (typeof syncPrestationFromSyntheseToVigie === "function") syncPrestationFromSyntheseToVigie();
-      checkServiceDuration();
-      renderPayrollAndMonthlySummary();
-      saveState();
-    };
-
-    const _origSyncPayrollUIV19 = syncPayrollUIControlsFromState;
-    syncPayrollUIControlsFromState = function () {
-      _origSyncPayrollUIV19();
-      const decZoneSel = document.getElementById("decoucher-zone-select");
-      if (decZoneSel) {
-        decZoneSel.value = (appState.decoucherZone === "BE" || appState.decoucherZone === "INT") ? appState.decoucherZone : "";
-      }
-    };
-
-    applyAutoDecoucherDetection = function (rawText, activities, isManualEdit) {
-      const txt = String(rawText || "");
-      const acts = Array.isArray(activities) ? activities : [];
-
-      const hasUitdecInText = /\bUITDEC\b/i.test(txt);
-      const hasDecuitInText = /\bDECUIT3?\b/i.test(txt);
-      const uitdecAct = acts.find(a => /^UITDEC$/i.test(String(a.type || "").trim()));
-      const decuitAct = acts.find(a => /^DECUIT3?$/i.test(String(a.type || "").trim()));
-
-      const hasUitdec = Boolean(hasUitdecInText || uitdecAct);
-      const hasDecuit = Boolean(hasDecuitInText || decuitAct);
-
-      if (hasUitdec && hasDecuit) {
-        appState.decoucherMode = "lit_2_meme_jour";
-      } else if (hasDecuit) {
-        appState.decoucherMode = "retour_lit2";
-        if (decuitAct && decuitAct.startTime && decuitAct.endTime && !appState.decoucherTravelMin) {
-          const s = parseHHMMToMinutes(decuitAct.startTime);
-          const e = parseHHMMToMinutes(decuitAct.endTime);
-          if (s !== null && e !== null) appState.decoucherTravelMin = String(spanMinutesBetween(s, e));
-        }
-      } else if (hasUitdec) {
-        appState.decoucherMode = "aller_lit1";
-        if (uitdecAct && uitdecAct.startTime && uitdecAct.endTime && !appState.decoucherTravelMin) {
-          const s = parseHHMMToMinutes(uitdecAct.startTime);
-          const e = parseHHMMToMinutes(uitdecAct.endTime);
-          if (s !== null && e !== null) appState.decoucherTravelMin = String(spanMinutesBetween(s, e));
-        }
-      }
-
-      if (appState.decoucherZoneSource === "manual") return;
-
-      const refAct = decuitAct || uitdecAct;
-      if (!refAct) return;
-
-      // En encodage manuel, ne pas forcer "BE" sur la gare par défaut "GLI"
-      if (isManualEdit && (!refAct.location || refAct.location.trim().toUpperCase() === "GLI")) {
-        appState.decoucherZone = "";
-        appState.decoucherZoneSource = "";
-        return;
-      }
-
-      const detected = detectHotelZoneFromLocation(refAct.location, txt);
-      appState.decoucherZone = detected;
-      appState.decoucherZoneSource = detected ? "auto" : "";
-    };
-
-    calculateDecoucherDetails = function (stateObj) {
-      const st = stateObj || appState;
-      let mode = st.decoucherMode || "none";
-      const acts = Array.isArray(st.activities) ? st.activities : [];
-
-      if (mode === "none" && acts.length > 0) {
-        const hasUitdec = acts.some(a => /^UITDEC$/i.test(String(a.type || "").trim()));
-        const hasDecuit = acts.some(a => /^DECUIT3?$/i.test(String(a.type || "").trim()));
-        if (hasUitdec && hasDecuit) mode = "lit_2_meme_jour";
-        else if (hasDecuit) mode = "retour_lit2";
-        else if (hasUitdec) mode = "aller_lit1";
-      }
-
-      let zone = (st.decoucherZone === "BE" || st.decoucherZone === "INT") ? st.decoucherZone : "";
-      if (!zone && mode !== "none" && acts.length > 0 && st.decoucherZoneSource !== "manual") {
-        const refAct = acts.find(a => /^DECUIT3?$/i.test(String(a.type || "").trim())) ||
-                       acts.find(a => /^UITDEC$/i.test(String(a.type || "").trim()));
-        if (refAct && refAct.location && refAct.location.trim().toUpperCase() !== "GLI") {
-          zone = detectHotelZoneFromLocation(refAct.location, "");
-        }
-      }
-
-      const zoneMissing = (mode === "retour_lit2" || mode === "lit_2_meme_jour") && zone !== "BE" && zone !== "INT";
-      const isLong = Boolean(st.decoucherLong);
-      const rawTravelMin = Math.max(0, parseInt(st.decoucherTravelMin, 10) || 0);
-      const rawAllerMin = Math.max(0, parseInt(st.decoucherTravelAllerMin, 10) || 0);
-      const rawRetourMin = Math.max(0, parseInt(st.decoucherTravelRetourMin, 10) || 0);
-      const addTravelToWork = Boolean(st.decoucherAddTravel);
-      const restMin = parseHHMMToMinutes(st.decoucherRestHours || "");
-
-      if (mode === "aller_lit1") {
-        const payableTravelMin = Math.max(0, rawTravelMin - 30);
-        return {
-          mode,
-          zone,
-          zoneMissing: false,
-          label: "UITDEC (D\u00e9part d\u00e9coucher : trajet >30m = " + payableTravelMin + "m, 0 \u20ac sur aller)",
-          countedDecoucher: 0,
-          payableTravelMin,
-          addedWorkMin: addTravelToWork ? payableTravelMin : 0,
-          secondPrestationWorkMin: 0,
-          secondPrestationNightMin: 0,
-          secondPrestationPetitMatinBrut: 0,
-          indemnityNet: 0,
-          indemnityBrut: 0,
-          restMin,
-          restCompliant: restMin === null ? true : (restMin > 540)
-        };
-      }
-
-      if (mode === "retour_lit2") {
-        const payableTravelMin = rawTravelMin;
-        let indemnityNet = 0;
-        let indemnityBrut = 0;
-        if (zone === "BE") {
-          indemnityNet = isLong ? 78 : 52;
-          indemnityBrut = isLong ? 102 : 68;
-        } else if (zone === "INT") {
-          indemnityNet = isLong ? 138 : 92;
-          indemnityBrut = 0;
-        }
-        const zoneLabel = zone === "BE" ? "Belgique" : (zone === "INT" ? "\u00c9tranger" : "Pays \u00e0 choisir !");
-        return {
-          mode,
-          zone,
-          zoneMissing,
-          isLong,
-          label: "DECUIT (" + zoneLabel + (zoneMissing ? "" : (isLong ? " Long >24h" : " Court <=24h")) + ")",
-          countedDecoucher: 1,
-          payableTravelMin,
-          addedWorkMin: addTravelToWork ? payableTravelMin : 0,
-          secondPrestationWorkMin: 0,
-          secondPrestationNightMin: 0,
-          secondPrestationPetitMatinBrut: 0,
-          indemnityNet,
-          indemnityBrut,
-          restMin,
-          restCompliant: restMin === null ? true : (isLong ? restMin > 1440 : restMin > 540)
-        };
-      }
-
-      if (mode === "lit_2_meme_jour") {
-        const payableAller = Math.max(0, rawAllerMin - 30);
-        const payableRetour = rawRetourMin;
-        const payableTravelMin = payableAller + payableRetour;
-
-        const p2Start = parseHHMMToMinutes(st.secondPrestationStart);
-        const p2End = parseHHMMToMinutes(st.secondPrestationEnd);
-        const p2Dur = parseHHMMToMinutes(st.secondPrestationDuration);
-
-        let secondPrestationWorkMin = 0;
-        let secondPrestationNightMin = 0;
-        let secondPrestationPetitMatinBrut = 0;
-
-        if (p2Dur !== null) {
-          secondPrestationWorkMin = p2Dur;
-        } else if (p2Start !== null && p2End !== null) {
-          secondPrestationWorkMin = spanMinutesBetween(p2Start, p2End);
-        }
-
-        if (p2Start !== null) {
-          const p2EndCont = p2Start + secondPrestationWorkMin;
-          secondPrestationNightMin = calculateNightMinutes(p2Start, p2EndCont);
-          secondPrestationPetitMatinBrut = calculatePetitMatinBonus(p2Start).amountBrut;
-        }
-
-        const indemnityNet = zone === "BE" ? 52 : (zone === "INT" ? 92 : 0);
-        const indemnityBrut = zone === "BE" ? 68 : 0;
-        const zoneLabel = zone === "BE" ? "BE" : (zone === "INT" ? "\u00c9tranger" : "Pays \u00e0 choisir !");
-
-        return {
-          mode,
-          zone,
-          zoneMissing,
-          isLong: false,
-          label: "Lit 2 (A/R m\u00eame jour \u2022 " + zoneLabel + ")",
-          countedDecoucher: 1,
-          payableTravelMin,
-          addedWorkMin: addTravelToWork ? payableTravelMin : 0,
-          secondPrestationWorkMin,
-          secondPrestationNightMin,
-          secondPrestationPetitMatinBrut,
-          indemnityNet,
-          indemnityBrut,
-          restMin,
-          restCompliant: true
-        };
-      }
-
-      return {
-        mode: "none",
-        zone: "",
-        zoneMissing: false,
-        label: "Aucun",
-        countedDecoucher: 0,
-        payableTravelMin: 0,
-        addedWorkMin: 0,
-        secondPrestationWorkMin: 0,
-        secondPrestationNightMin: 0,
-        secondPrestationPetitMatinBrut: 0,
-        indemnityNet: 0,
-        indemnityBrut: 0,
-        restMin: null,
-        restCompliant: true
-      };
-    };
-
-    handleActivityTypeSelectChange = async function (actIdx, selectedValue) {
-      if (selectedValue === "__ADD_NEW_TASK__") {
-        await promptNewTaskForActivity(actIdx);
-      } else {
-        updateActivity(actIdx, "type", selectedValue);
-        applyAutoDecoucherDetection("", appState.activities, true);
-        syncPayrollUIControlsFromState();
-        renderServiceActivities();
-        checkServiceDuration();
-        renderPayrollAndMonthlySummary();
-        await saveState();
-      }
-    };
-
-    const _origUpdateActivityV19 = updateActivity;
-    updateActivity = function (idx, field, val) {
-      _origUpdateActivityV19(idx, field, val);
-      const act = appState.activities[idx];
-      if (act && field === "location" && /^(DECUIT3?|UITDEC)$/i.test(String(act.type || "").trim())) {
-        if (appState.decoucherZoneSource !== "manual") {
-          const detected = detectHotelZoneFromLocation(val, "");
-          appState.decoucherZone = detected;
-          appState.decoucherZoneSource = detected ? "auto" : "";
-          syncPayrollUIControlsFromState();
-          const box = document.getElementById("act-modal-decoucher-box");
-          if (box) box.innerHTML = buildDecoucherPickerHtmlV20();
-          checkServiceDuration();
-          renderPayrollAndMonthlySummary();
-          saveState();
-        }
-      }
-    };
-
-    const _origRenderActivityEditorModalV19 = renderActivityEditorModal;
-    renderActivityEditorModal = function () {
-      _origRenderActivityEditorModalV19();
-      if (expandedActivityIdx === null || !appState.activities[expandedActivityIdx]) return;
-      const act = appState.activities[expandedActivityIdx];
-      if (!/^(DECUIT3?|UITDEC)$/i.test(String(act.type || "").trim())) return;
-      const content = document.getElementById("activity-editor-modal-content");
-      const bodyDiv = content ? content.querySelector("div.p-3\\.5") : null;
-      if (!bodyDiv) return;
-      const box = document.createElement("div");
-      box.id = "act-modal-decoucher-box";
-      box.innerHTML = buildDecoucherPickerHtmlV20();
-      bodyDiv.insertBefore(box, bodyDiv.firstChild);
-    };
-
-    const _origCheckServiceDurationV19 = checkServiceDuration;
-    checkServiceDuration = function () {
-      _origCheckServiceDurationV19();
-      const warn = document.getElementById("duration-warning");
-      if (!warn) return;
-      const decCheck = calculateDecoucherDetails(appState);
-      if (decCheck.zoneMissing) {
-        warn.innerHTML =
-          '<div class="flex flex-wrap items-center justify-between gap-2">' +
-            '<span><strong>&#9888; D&eacute;coucher :</strong> Pays de l&rsquo;h&ocirc;tel non d&eacute;fini (Belgique = net+brut / &Eacute;tranger = 100 % net).</span>' +
-            '<div class="flex gap-1.5">' +
-              '<button type="button" onclick="updateDecoucherFieldDirect(\'decoucherZone\', \'BE\')" class="px-2 py-1 rounded bg-amber-500 text-slate-950 font-bold text-[10px]">Belgique</button>' +
-              '<button type="button" onclick="updateDecoucherFieldDirect(\'decoucherZone\', \'INT\')" class="px-2 py-1 rounded bg-sky-500 text-slate-950 font-bold text-[10px]">&Eacute;tranger</button>' +
-            '</div>' +
-          '</div>';
-        warn.classList.remove("hidden");
-      }
-    };
-
-    const _origConfirmNewPrestationV19 = confirmNewPrestation;
-    confirmNewPrestation = async function (mode) {
-      await _origConfirmNewPrestationV19(mode);
-      appState.decoucherZone = "";
-      appState.decoucherZoneSource = "";
-      syncPayrollUIControlsFromState();
-      renderPayrollAndMonthlySummary();
-      await saveState();
-    };
-
-    const _origGenerateAndDownloadPDFV19 = generateAndDownloadPDF;
-    generateAndDownloadPDF = async function () {
-      if (calculateDecoucherDetails(appState).zoneMissing) {
-        const ok = confirm("Attention : le pays du d\u00e9coucher (Belgique ou \u00c9tranger) n'est pas encore s\u00e9lectionn\u00e9. L'indemnit\u00e9 restera \u00e0 0 \u20ac sur le PDF.\n\nContinuer quand m\u00eame ?");
-        if (!ok) { togglePrestationCalcOptions(true); return; }
-      }
-      return await _origGenerateAndDownloadPDFV19();
-    };
-
-    const _origTriggerConfiguredCloudExportV19 = triggerConfiguredCloudExport;
-    triggerConfiguredCloudExport = async function () {
-      if (calculateDecoucherDetails(appState).zoneMissing) {
-        const ok = confirm("Attention : le pays du d\u00e9coucher (Belgique ou \u00c9tranger) n'est pas encore s\u00e9lectionn\u00e9. L'indemnit\u00e9 restera \u00e0 0 \u20ac sur le PDF.\n\nContinuer quand m\u00eame ?");
-        if (!ok) { togglePrestationCalcOptions(true); return; }
-      }
-      return await _origTriggerConfiguredCloudExportV19();
-    };
-
-    computeMonthlyAndContractAggregation = function (targetMonthYYYYMM) {
-      const mapByKey = new Map();
-
-      if (Array.isArray(historyEntries)) {
-        for (let i = historyEntries.length - 1; i >= 0; i--) {
-          const item = historyEntries[i];
-          if (!item || !item.state) continue;
-          const sDate = formatToDDMMYYYY(item.state.serviceDate || "");
-          if (!sDate) continue;
-          const sNum = (item.state.serviceNumber || "SRV").trim().toUpperCase();
-          mapByKey.set(sDate + "__" + sNum, item.state);
-        }
-      }
-
-      const activeDate = formatToDDMMYYYY(appState.serviceDate || "");
-      if (activeDate && ((appState.activities && appState.activities.length > 0) || appState.expectedDuration || appState.grandRappel)) {
-        const activeNum = (appState.serviceNumber || "SRV").trim().toUpperCase();
-        mapByKey.set(activeDate + "__" + activeNum, appState);
-      }
-
-      const allStates = Array.from(mapByKey.values());
-      allStates.sort((a, b) => {
-        const da = parseDDMMYYYYToDate(a.serviceDate);
-        const db = parseDDMMYYYYToDate(b.serviceDate);
-        return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
-      });
-
-      const uniqueWorkedTimestamps = [];
-      allStates.forEach(st => {
-        const d = parseDDMMYYYYToDate(st.serviceDate);
-        if (!d) return;
-        const ts = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0).getTime();
-        if (uniqueWorkedTimestamps.length === 0 || uniqueWorkedTimestamps[uniqueWorkedTimestamps.length - 1] !== ts) {
-          uniqueWorkedTimestamps.push(ts);
-        }
-      });
-
-      let maxConsecutiveWorkedDays = 0;
-      let activeDateConsecutiveDays = 0;
-      const activeDateObj = parseDDMMYYYYToDate(appState.serviceDate);
-      const activeDayTs = activeDateObj
-        ? new Date(activeDateObj.getFullYear(), activeDateObj.getMonth(), activeDateObj.getDate(), 12, 0, 0).getTime()
-        : null;
-
-      let curStreak = 0;
-      for (let i = 0; i < uniqueWorkedTimestamps.length; i++) {
-        if (i === 0) {
-          curStreak = 1;
-        } else {
-          const diffDays = Math.round((uniqueWorkedTimestamps[i] - uniqueWorkedTimestamps[i - 1]) / 86400000);
-          curStreak = (diffDays === 1) ? (curStreak + 1) : 1;
-        }
-        if (curStreak > maxConsecutiveWorkedDays) maxConsecutiveWorkedDays = curStreak;
-        if (activeDayTs !== null && uniqueWorkedTimestamps[i] === activeDayTs) {
-          activeDateConsecutiveDays = curStreak;
-        }
-      }
-
-      const monthStates = allStates.filter(st => {
-        const d = parseDDMMYYYYToDate(st.serviceDate);
-        if (!d) return false;
-        const ym = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-        return !targetMonthYYYYMM || ym === targetMonthYYYYMM;
-      });
-
-      let monthWorkMin = 0;
-      let monthNightMin = 0;
-      let monthWeekendMin = 0;
-      let monthSatMin = 0;
-      let monthSunMin = 0;
-      let monthDailyOvertimeMin = 0;
-      let monthDecouchersCount = 0;
-      let monthPetitMatinBrut = 0;
-      let monthPertBrut = 0;
-      let monthRealtimeBrut = 0;
-      let monthGrandRappelBrut = 0;
-      let monthDecoucherBrut = 0;
-      let monthDecoucherNet = 0;
-
-      let monthPetitMatinCount = 0;
-      let monthPertCount = 0;
-      let monthRealtimeCount = 0;
-      let monthGrandRappelCount = 0;
-      let monthDecouchersBECount = 0;
-      let monthDecouchersBENet = 0;
-      let monthDecouchersBEBrut = 0;
-      let monthDecouchersINTCount = 0;
-      let monthDecouchersINTNet = 0;
-      let monthDecouchersMissingCount = 0;
-
-      const weeklyTotals = {};
-
-      monthStates.forEach(st => {
-        const m = evaluatePrestationMetrics(st);
-        monthWorkMin += m.effectiveWorkMin;
-        monthNightMin += m.nightMin;
-        monthWeekendMin += m.weekend.totalWeekendMin;
-        monthSatMin += m.weekend.saturdayMin;
-        monthSunMin += m.weekend.sundayMin;
-        monthDailyOvertimeMin += m.dailyOvertimeMin;
-        monthDecouchersCount += m.decoucher.countedDecoucher;
-        monthPetitMatinBrut += m.petitMatin.amountBrut;
-        monthPertBrut += m.pert.amountBrut;
-        monthRealtimeBrut += m.realtimeRegimeB.amountBrut;
-        monthGrandRappelBrut += m.grandRappelBrut;
-        monthDecoucherBrut += m.decoucher.indemnityBrut;
-        monthDecoucherNet += m.decoucher.indemnityNet;
-
-        if (m.petitMatin.amountBrut > 0) monthPetitMatinCount += Math.round(m.petitMatin.amountBrut / 50);
-        if (m.pert.amountBrut > 0) monthPertCount++;
-        if (m.realtimeRegimeB.amountBrut > 0) monthRealtimeCount++;
-        if (m.grandRappelBrut > 0) monthGrandRappelCount++;
-        if (m.decoucher.countedDecoucher > 0) {
-          if (m.decoucher.zone === "INT") {
-            monthDecouchersINTCount += m.decoucher.countedDecoucher;
-            monthDecouchersINTNet += m.decoucher.indemnityNet;
-          } else if (m.decoucher.zone === "BE") {
-            monthDecouchersBECount += m.decoucher.countedDecoucher;
-            monthDecouchersBENet += m.decoucher.indemnityNet;
-            monthDecouchersBEBrut += m.decoucher.indemnityBrut;
-          } else {
-            monthDecouchersMissingCount += m.decoucher.countedDecoucher;
-          }
-        }
-
-        const dObj = parseDDMMYYYYToDate(st.serviceDate);
-        const wkKey = getISOWeekKey(dObj);
-        weeklyTotals[wkKey] = (weeklyTotals[wkKey] || 0) + m.effectiveWorkMin;
-      });
-
-      let monthWeeklyOvertimeMin = 0;
-      const weekKeys = Object.keys(weeklyTotals);
-      weekKeys.forEach(k => {
-        if (weeklyTotals[k] > 2760) {
-          monthWeeklyOvertimeMin += (weeklyTotals[k] - 2760);
-        }
-      });
-
-      const nbActiveWeeks = Math.max(1, weekKeys.length);
-      const avgWeeklyMin = Math.round(monthWorkMin / nbActiveWeeks);
-      const over38AverageTotalMin = Math.max(0, monthWorkMin - (weekKeys.length * 2280));
-      const totalRetainedOvertimeMin = Math.max(monthDailyOvertimeMin, monthWeeklyOvertimeMin);
-
-      return {
-        prestationsCount: monthStates.length,
-        monthWorkMin,
-        monthNightMin,
-        monthWeekendMin,
-        monthSatMin,
-        monthSunMin,
-        monthDailyOvertimeMin,
-        monthWeeklyOvertimeMin,
-        avgWeeklyMin,
-        over38AverageTotalMin,
-        totalRetainedOvertimeMin,
-        monthDecouchersCount,
-        monthPetitMatinBrut,
-        monthPertBrut,
-        monthRealtimeBrut,
-        monthGrandRappelBrut,
-        monthDecoucherBrut,
-        monthDecoucherNet,
-        monthPetitMatinCount,
-        monthPertCount,
-        monthRealtimeCount,
-        monthGrandRappelCount,
-        monthDecouchersBECount,
-        monthDecouchersBENet,
-        monthDecouchersBEBrut,
-        monthDecouchersINTCount,
-        monthDecouchersINTNet,
-        monthDecouchersMissingCount,
-        totalMonthBrut: monthPetitMatinBrut + monthPertBrut + monthRealtimeBrut + monthGrandRappelBrut + monthDecoucherBrut,
-        totalMonthNet: monthDecoucherNet,
-        weeklyTotals,
-        maxConsecutiveWorkedDays,
-        activeDateConsecutiveDays,
-        allStatesChronological: allStates
-      };
-    };
-
-    const _origRenderPayrollAndMonthlySummaryV19 = renderPayrollAndMonthlySummary;
-    renderPayrollAndMonthlySummary = function () {
-      _origRenderPayrollAndMonthlySummaryV19();
-
-      const m = evaluatePrestationMetrics(appState);
-      const curBox = document.getElementById("current-prestation-calc-summary");
-      if (curBox && (m.decoucher.mode === "retour_lit2" || m.decoucher.mode === "lit_2_meme_jour")) {
-        const pickerWrap = document.createElement("div");
-        pickerWrap.className = "pt-1";
-        pickerWrap.innerHTML = buildDecoucherPickerHtmlV20();
-        curBox.appendChild(pickerWrap);
-      }
-
-      const monthInput = document.getElementById("monthly-filter-input");
-      const targetYM = monthInput ? monthInput.value : "";
-      const monthly = computeMonthlyAndContractAggregation(targetYM);
-      const monthBox = document.getElementById("monthly-calc-summary");
-      if (monthBox && monthBox.lastElementChild) {
-        monthBox.lastElementChild.outerHTML =
-          '<div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-[11px] font-mono space-y-1.5 text-slate-300">' +
-            '<div class="flex justify-between"><span>Prestations comptabilis&eacute;es sur le mois :</span><strong class="text-white">' + monthly.prestationsCount + ' prestation(s) (' + formatMinutesToHHMM(monthly.monthWorkMin) + ')</strong></div>' +
-            '<div class="flex justify-between"><span>D&eacute;tail HS (&gt;10h/j | &gt;46h/sem | &gt;38h moy.) :</span><span class="text-amber-300">' + formatMinutesToHHMM(monthly.monthDailyOvertimeMin) + ' | ' + formatMinutesToHHMM(monthly.monthWeeklyOvertimeMin) + ' | ' + formatMinutesToHHMM(monthly.over38AverageTotalMin) + '</span></div>' +
-            '<div class="border-t border-slate-800 pt-1.5 space-y-1 text-[10px]">' +
-              '<div class="text-[10px] font-bold uppercase text-amber-400">D&eacute;tail des Primes &amp; Indemnit&eacute;s du mois :</div>' +
-              '<div class="flex justify-between"><span>&bull; Petit Matin (' + monthly.monthPetitMatinCount + ') :</span><span class="' + (monthly.monthPetitMatinBrut > 0 ? "text-amber-300 font-bold" : "text-slate-500") + '">' + monthly.monthPetitMatinBrut + ' &euro; brut</span></div>' +
-              '<div class="flex justify-between"><span>&bull; Flexibilit&eacute; PERT &mdash; R&eacute;gime A (' + monthly.monthPertCount + ') :</span><span class="' + (monthly.monthPertBrut > 0 ? "text-amber-300 font-bold" : "text-slate-500") + '">' + monthly.monthPertBrut + ' &euro; brut</span></div>' +
-              '<div class="flex justify-between"><span>&bull; Flexibilit&eacute; Real-Time &mdash; R&eacute;gime B (' + monthly.monthRealtimeCount + ') :</span><span class="' + (monthly.monthRealtimeBrut > 0 ? "text-sky-300 font-bold" : "text-slate-500") + '">' + monthly.monthRealtimeBrut + ' &euro; brut</span></div>' +
-              '<div class="flex justify-between"><span>&bull; Grand Rappel (' + monthly.monthGrandRappelCount + ') :</span><span class="' + (monthly.monthGrandRappelBrut > 0 ? "text-rose-300 font-bold" : "text-slate-500") + '">' + monthly.monthGrandRappelBrut + ' &euro; brut</span></div>' +
-              '<div class="flex justify-between"><span>&bull; D&eacute;couchers Belgique (' + monthly.monthDecouchersBECount + ') :</span><span class="' + ((monthly.monthDecouchersBENet + monthly.monthDecouchersBEBrut) > 0 ? "text-emerald-300 font-bold" : "text-slate-500") + '">' + monthly.monthDecouchersBENet + ' &euro; net + ' + monthly.monthDecouchersBEBrut + ' &euro; brut</span></div>' +
-              '<div class="flex justify-between"><span>&bull; D&eacute;couchers &Eacute;tranger (' + monthly.monthDecouchersINTCount + ') :</span><span class="' + (monthly.monthDecouchersINTNet > 0 ? "text-emerald-300 font-bold" : "text-slate-500") + '">' + monthly.monthDecouchersINTNet + ' &euro; net (0 &euro; brut)</span></div>' +
-              (monthly.monthDecouchersMissingCount > 0
-                ? '<div class="text-rose-400 font-bold text-[10px]">&#9888; ' + monthly.monthDecouchersMissingCount + ' d&eacute;coucher(s) sans pays d&eacute;fini dans ce mois (0 &euro; comptabilis&eacute;).</div>'
-                : '') +
-            '</div>' +
-            '<div class="flex justify-between border-t border-slate-800 pt-1.5 text-[11px]"><span>Total Primes &amp; Indemnit&eacute;s du mois :</span><strong class="text-emerald-400">' + monthly.totalMonthBrut + ' &euro; brut + ' + monthly.totalMonthNet + ' &euro; net</strong></div>' +
-          '</div>';
-      }
-    };
-  })();
-  </script>
 </body>
 </html>
 
