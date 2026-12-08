@@ -1292,7 +1292,7 @@
             <label>Mois</label>
             <select id="monthSelect" onchange="rebuildMonthChange(); saveStateToLocal(true);">
               <option value="1">01 - Janvier</option>
-              <option value="2">02 - Févier</option>
+              <option value="2">02 - Février</option>
               <option value="3">03 - Mars</option>
               <option value="4">04 - Avril</option>
               <option value="5">05 - Mai</option>
@@ -1848,6 +1848,7 @@
       decoucherZone: "",
       decoucherZoneSource: "",
       decoucherLong: false,
+      decoucherLongSource: "",
       decoucherTravelMin: "",
       decoucherTravelAllerMin: "",
       decoucherTravelRetourMin: "",
@@ -2077,7 +2078,7 @@
           if (!hasExistingPrestaData) {
             shouldResetForVirginShare = true;
           } else {
-            shouldResetForVirginShare = confirm("Lien de partage vierge détecté : voulez-vous conserver vos données actuelles (Prestation, REBU, E500) ?\n\nAppuyez sur Annuler pour conserver toutes vos données, ou sur OK pour tout remettre à zéro.");
+            shouldResetForVirginShare = confirm("Lien de partage vierge détecté : des données existent déjà sur cet appareil.\n\nVoulez-vous EFFACER vos données actuelles (Prestation, REBU, E500) pour ouvrir l'application en mode vierge ?\n\n• Annuler = Conserver toutes vos données\n• OK = Tout remettre à zéro");
           }
           if (window.history && window.history.replaceState) {
             window.history.replaceState({}, document.title, window.location.pathname);
@@ -2595,6 +2596,7 @@
         decoucherZone: "",
         decoucherZoneSource: "",
         decoucherLong: false,
+        decoucherLongSource: "",
         decoucherTravelMin: "",
         decoucherTravelAllerMin: "",
         decoucherTravelRetourMin: "",
@@ -3282,10 +3284,14 @@
       }
     }
 
-    // Décale automatiquement les tâches suivantes dans les 2 sens :
+    // Décale automatiquement les horaires RÉELS des tâches suivantes dans les 2 sens :
     // - Vers l'avant : évite tout chevauchement si une tâche finit plus tard
-    // - Vers l'arrière : recolle les tâches suivantes qui étaient collées à la fin précédente (ex: retard regagné sur le parcours)
+    // - Vers l'arrière : recolle les tâches suivantes en cas de temps regagné, en s'arrêtant strictement sur l'horaire planifié (jamais avant le planifié)
+    // Les horaires PLANIFIÉS (startTime / endTime) sont STRICTEMENT IMMUABLES par tout script automatique.
     function cascadeActivityTimesFrom(startIdx, mode, prevAnchorEndMin) {
+      if (mode !== "real") {
+        return { adjustedIndices: [], direction: "none" };
+      }
       const acts = appState.activities;
       if (!Array.isArray(acts) || startIdx < 0 || startIdx >= acts.length - 1) {
         return { adjustedIndices: [], direction: "none" };
@@ -3294,30 +3300,21 @@
       const cur = acts[startIdx];
       const isCurLease = String(cur.type || "").toUpperCase() === "LEASE";
 
+      const rEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.realEndTime);
+      const rStart = parseFlexibleTimeToMin(cur.realStartTime);
+      const pEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.endTime);
+      const pStart = parseFlexibleTimeToMin(cur.startTime);
       let anchorEndMin = null;
-      if (mode === "planned") {
-        const pEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.endTime);
-        anchorEndMin = pEnd !== null ? pEnd : parseFlexibleTimeToMin(cur.startTime);
+      if (isCurLease) {
+        anchorEndMin = rStart !== null ? rStart : pStart;
       } else {
-        const rEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.realEndTime);
-        const rStart = parseFlexibleTimeToMin(cur.realStartTime);
-        const pEnd = isCurLease ? null : parseFlexibleTimeToMin(cur.endTime);
-        const pStart = parseFlexibleTimeToMin(cur.startTime);
-        if (isCurLease) {
-          anchorEndMin = rStart !== null ? rStart : pStart;
-        } else {
-          anchorEndMin = rEnd !== null ? rEnd : (rStart !== null ? rStart : pEnd);
-        }
+        anchorEndMin = rEnd !== null ? rEnd : (rStart !== null ? rStart : pEnd);
       }
       if (anchorEndMin === null) {
         return { adjustedIndices: [], direction: "none" };
       }
 
       let curPrevEndMin = (prevAnchorEndMin !== undefined && prevAnchorEndMin !== null) ? prevAnchorEndMin : null;
-      let prevTaskPlanEndMin = isCurLease
-        ? parseFlexibleTimeToMin(cur.startTime)
-        : (parseFlexibleTimeToMin(cur.endTime) !== null ? parseFlexibleTimeToMin(cur.endTime) : parseFlexibleTimeToMin(cur.startTime));
-
       const adjustedIndices = [];
       let direction = "none";
 
@@ -3326,123 +3323,72 @@
         const isNextLease = String(next.type || "").toUpperCase() === "LEASE";
         const nextPlanStartMin = parseFlexibleTimeToMin(next.startTime);
         const nextPlanEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.endTime);
-        const nextPlanEndForGap = isNextLease ? nextPlanStartMin : (nextPlanEndMin !== null ? nextPlanEndMin : nextPlanStartMin);
 
-        if (mode === "planned") {
-          if (nextPlanStartMin === null) break;
-          const nextDur = (!isNextLease && nextPlanEndMin !== null)
-            ? spanMinutesBetween(nextPlanStartMin, nextPlanEndMin)
-            : 0;
-          const oldNextEndMin = (!isNextLease && nextPlanEndMin !== null) ? nextPlanEndMin : nextPlanStartMin;
+        const nextRealStartMin = parseFlexibleTimeToMin(next.realStartTime);
+        const nextRealEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.realEndTime);
+        const effStartMin = nextRealStartMin !== null ? nextRealStartMin : nextPlanStartMin;
+        const effEndMin = isNextLease ? null : (nextRealEndMin !== null ? nextRealEndMin : nextPlanEndMin);
+        if (effStartMin === null) break;
 
-          const diffToNew = signedCircularDiffMinutes(nextPlanStartMin, anchorEndMin);
-          const movedEarlier = curPrevEndMin !== null && signedCircularDiffMinutes(anchorEndMin, curPrevEndMin) < 0;
-          const wasGlued = curPrevEndMin !== null && signedCircularDiffMinutes(nextPlanStartMin, curPrevEndMin) === 0;
+        const nextDur = (!isNextLease && effEndMin !== null)
+          ? spanMinutesBetween(effStartMin, effEndMin)
+          : 0;
+        const oldNextEndMin = (!isNextLease && effEndMin !== null) ? effEndMin : effStartMin;
 
-          if (diffToNew < 0) {
-            const shiftedStart = anchorEndMin;
-            next.startTime = formatClockFromMinutes(shiftedStart);
-            if (!isNextLease && nextPlanEndMin !== null) {
-              const shiftedEnd = (shiftedStart + nextDur) % 1440;
-              next.endTime = formatClockFromMinutes(shiftedEnd);
-              anchorEndMin = shiftedEnd;
-            } else {
-              anchorEndMin = shiftedStart;
-            }
-            curPrevEndMin = oldNextEndMin;
-            adjustedIndices.push(j);
-            if (direction === "none") direction = "forward";
-          } else if (movedEarlier && wasGlued && diffToNew > 0) {
-            const shiftedStart = anchorEndMin;
-            next.startTime = formatClockFromMinutes(shiftedStart);
-            if (!isNextLease && nextPlanEndMin !== null) {
-              const shiftedEnd = (shiftedStart + nextDur) % 1440;
-              next.endTime = formatClockFromMinutes(shiftedEnd);
-              anchorEndMin = shiftedEnd;
-            } else {
-              anchorEndMin = shiftedStart;
-            }
-            curPrevEndMin = oldNextEndMin;
-            adjustedIndices.push(j);
-            if (direction === "none") direction = "backward";
+        const diffToNew = signedCircularDiffMinutes(effStartMin, anchorEndMin);
+        const movedEarlier = curPrevEndMin !== null && signedCircularDiffMinutes(anchorEndMin, curPrevEndMin) < 0;
+        const wasGlued = curPrevEndMin !== null && signedCircularDiffMinutes(effStartMin, curPrevEndMin) === 0;
+
+        if (diffToNew < 0) {
+          // Décalage vers l'avant pour empêcher tout chevauchement
+          const shiftedStart = anchorEndMin;
+          const shiftedEnd = (!isNextLease && effEndMin !== null) ? ((shiftedStart + nextDur) % 1440) : shiftedStart;
+          const matchesPlanned = (nextPlanStartMin !== null && shiftedStart === nextPlanStartMin) &&
+            (isNextLease || (nextPlanEndMin !== null && shiftedEnd === nextPlanEndMin));
+
+          if (matchesPlanned) {
+            next.realStartTime = "";
+            next.realEndTime = "";
           } else {
-            break;
+            next.realStartTime = formatClockFromMinutes(shiftedStart);
+            if (!isNextLease && effEndMin !== null) {
+              next.realEndTime = formatClockFromMinutes(shiftedEnd);
+            }
           }
-        } else {
-          const nextRealStartMin = parseFlexibleTimeToMin(next.realStartTime);
-          const nextRealEndMin = isNextLease ? null : parseFlexibleTimeToMin(next.realEndTime);
-          const effStartMin = nextRealStartMin !== null ? nextRealStartMin : nextPlanStartMin;
-          const effEndMin = isNextLease ? null : (nextRealEndMin !== null ? nextRealEndMin : nextPlanEndMin);
-          if (effStartMin === null) break;
+          curPrevEndMin = oldNextEndMin;
+          anchorEndMin = shiftedEnd;
+          adjustedIndices.push(j);
+          if (direction === "none") direction = "forward";
+        } else if (movedEarlier && wasGlued && diffToNew > 0) {
+          // Suivi du collage vers l'arrière (ex: minutes regagnées sur le parcours), arrêté strictement sur l'horaire planifié
+          let targetStart = anchorEndMin;
+          if (nextPlanStartMin !== null && signedCircularDiffMinutes(targetStart, nextPlanStartMin) < 0) {
+            targetStart = nextPlanStartMin;
+          }
 
-          const nextDur = (!isNextLease && effEndMin !== null)
-            ? spanMinutesBetween(effStartMin, effEndMin)
-            : 0;
-          const oldNextEndMin = (!isNextLease && effEndMin !== null) ? effEndMin : effStartMin;
-
-          const diffToNew = signedCircularDiffMinutes(effStartMin, anchorEndMin);
-          const movedEarlier = curPrevEndMin !== null && signedCircularDiffMinutes(anchorEndMin, curPrevEndMin) < 0;
-          const wasGlued = curPrevEndMin !== null && signedCircularDiffMinutes(effStartMin, curPrevEndMin) === 0;
-
-          if (diffToNew < 0) {
-            // Décalage vers l'avant pour empêcher tout chevauchement
-            const shiftedStart = anchorEndMin;
-            const shiftedEnd = (!isNextLease && effEndMin !== null) ? ((shiftedStart + nextDur) % 1440) : shiftedStart;
-            const matchesPlanned = (nextPlanStartMin !== null && shiftedStart === nextPlanStartMin) &&
+          if (signedCircularDiffMinutes(targetStart, effStartMin) < 0) {
+            const shiftedEnd = (!isNextLease && effEndMin !== null) ? ((targetStart + nextDur) % 1440) : targetStart;
+            const matchesPlanned = (nextPlanStartMin !== null && targetStart === nextPlanStartMin) &&
               (isNextLease || (nextPlanEndMin !== null && shiftedEnd === nextPlanEndMin));
 
             if (matchesPlanned) {
               next.realStartTime = "";
               next.realEndTime = "";
             } else {
-              next.realStartTime = formatClockFromMinutes(shiftedStart);
+              next.realStartTime = formatClockFromMinutes(targetStart);
               if (!isNextLease && effEndMin !== null) {
                 next.realEndTime = formatClockFromMinutes(shiftedEnd);
               }
             }
             curPrevEndMin = oldNextEndMin;
             anchorEndMin = shiftedEnd;
-            prevTaskPlanEndMin = nextPlanEndForGap;
             adjustedIndices.push(j);
-            if (direction === "none") direction = "forward";
-          } else if (movedEarlier && wasGlued && diffToNew > 0) {
-            // Suivi du collage vers l'arrière (ex: minutes regagnées sur le parcours)
-            const hasPlanGapInfo = (prevTaskPlanEndMin !== null && nextPlanStartMin !== null);
-            const wasPlannedGlued = hasPlanGapInfo
-              ? (signedCircularDiffMinutes(nextPlanStartMin, prevTaskPlanEndMin) === 0)
-              : true;
-
-            let targetStart = anchorEndMin;
-            // S'il y avait une marge planifiée (> 0 min) avant cette tâche, on ne la tire pas plus tôt que son heure planifiée
-            if (nextPlanStartMin !== null && !wasPlannedGlued && signedCircularDiffMinutes(targetStart, nextPlanStartMin) < 0) {
-              targetStart = nextPlanStartMin;
-            }
-
-            if (signedCircularDiffMinutes(targetStart, effStartMin) < 0) {
-              const shiftedEnd = (!isNextLease && effEndMin !== null) ? ((targetStart + nextDur) % 1440) : targetStart;
-              const matchesPlanned = (nextPlanStartMin !== null && targetStart === nextPlanStartMin) &&
-                (isNextLease || (nextPlanEndMin !== null && shiftedEnd === nextPlanEndMin));
-
-              if (matchesPlanned) {
-                next.realStartTime = "";
-                next.realEndTime = "";
-              } else {
-                next.realStartTime = formatClockFromMinutes(targetStart);
-                if (!isNextLease && effEndMin !== null) {
-                  next.realEndTime = formatClockFromMinutes(shiftedEnd);
-                }
-              }
-              curPrevEndMin = oldNextEndMin;
-              anchorEndMin = shiftedEnd;
-              prevTaskPlanEndMin = nextPlanEndForGap;
-              adjustedIndices.push(j);
-              if (direction === "none") direction = "backward";
-            } else {
-              break;
-            }
+            if (direction === "none") direction = "backward";
           } else {
             break;
           }
+        } else {
+          break;
         }
       }
 
@@ -3460,33 +3406,47 @@
       const prevMin = parseFlexibleTimeToMin(prevTimeStr);
       const mode = (field === "realStartTime" || field === "realEndTime") ? "real" : "planned";
 
+      // Les horaires PLANIFIÉS (startTime / endTime) sont strictement immuables par tout script automatique :
+      // seule la valeur saisie manuellement est normalisée (HH:MM), sans aucun décalage automatique.
+      if (mode === "planned") {
+        if (parsedMin !== null) {
+          const normalizedStr = formatClockFromMinutes(parsedMin);
+          act[field] = normalizedStr;
+          if (inputEl && inputEl.value !== normalizedStr) {
+            inputEl.value = normalizedStr;
+          }
+          if (inputEl) inputEl.dataset.prevTime = normalizedStr;
+        } else {
+          if (inputEl) inputEl.dataset.prevTime = rawVal || "";
+        }
+        refreshActivityRowSummaryDOM(idx);
+        const noticeEl = document.getElementById("act-modal-cascade-notice");
+        if (noticeEl) {
+          noticeEl.classList.add("hidden");
+          noticeEl.textContent = "";
+        }
+        checkServiceDuration();
+        saveState();
+        return;
+      }
+
       // Mémoriser l'heure de fin effective AVANT cette modification pour détecter le collage dans l'autre sens
       let prevAnchorEndMin = null;
-      if (mode === "planned") {
-        if (field === "endTime") {
+      const planEndMin = isLease ? parseFlexibleTimeToMin(act.startTime) : parseFlexibleTimeToMin(act.endTime);
+      if (field === "realEndTime") {
+        prevAnchorEndMin = prevMin !== null ? prevMin : planEndMin;
+      } else {
+        if (isLease) {
           prevAnchorEndMin = prevMin !== null ? prevMin : parseFlexibleTimeToMin(act.startTime);
         } else {
-          prevAnchorEndMin = isLease
-            ? prevMin
-            : (parseFlexibleTimeToMin(act.endTime) !== null ? parseFlexibleTimeToMin(act.endTime) : prevMin);
-        }
-      } else {
-        const planEndMin = isLease ? parseFlexibleTimeToMin(act.startTime) : parseFlexibleTimeToMin(act.endTime);
-        if (field === "realEndTime") {
-          prevAnchorEndMin = prevMin !== null ? prevMin : planEndMin;
-        } else {
-          if (isLease) {
-            prevAnchorEndMin = prevMin !== null ? prevMin : parseFlexibleTimeToMin(act.startTime);
-          } else {
-            const curREnd = parseFlexibleTimeToMin(act.realEndTime);
-            prevAnchorEndMin = curREnd !== null ? curREnd : planEndMin;
-          }
+          const curREnd = parseFlexibleTimeToMin(act.realEndTime);
+          prevAnchorEndMin = curREnd !== null ? curREnd : planEndMin;
         }
       }
 
       if (parsedMin === null) {
         // Si l'utilisateur efface complètement une heure réelle, on recolle les tâches suivantes vers l'horaire planifié
-        if (mode === "real" && trimmedVal === "" && prevMin !== null) {
+        if (trimmedVal === "" && prevMin !== null) {
           act[field] = "";
           if (inputEl) inputEl.dataset.prevTime = "";
           const resClear = cascadeActivityTimesFrom(idx, "real", prevAnchorEndMin);
@@ -3523,28 +3483,15 @@
         inputEl.value = normalizedStr;
       }
 
-      // Ajustement automatique de la fin de la même tâche si son début change
-      if (!isLease && field === "startTime") {
-        const curEndMin = parseFlexibleTimeToMin(act.endTime);
-        if (curEndMin !== null && signedCircularDiffMinutes(curEndMin, parsedMin) < 0) {
-          let origDur = (prevMin !== null) ? spanMinutesBetween(prevMin, curEndMin) : 0;
-          if (origDur > 720) origDur = 0;
-          const newEndStr = formatClockFromMinutes(parsedMin + origDur);
-          act.endTime = newEndStr;
-          const endInp = document.getElementById("act-modal-end-input");
-          if (endInp) {
-            endInp.value = newEndStr;
-            endInp.dataset.prevTime = newEndStr;
-          }
-        }
-      } else if (!isLease && field === "realStartTime") {
+      // Ajustement automatique de la fin réelle de la même tâche si son début réel change
+      if (!isLease && field === "realStartTime") {
         const curRealEndMin = parseFlexibleTimeToMin(act.realEndTime);
         const planStartMin = parseFlexibleTimeToMin(act.startTime);
-        const planEndMin = parseFlexibleTimeToMin(act.endTime);
+        const planEndMin2 = parseFlexibleTimeToMin(act.endTime);
 
-        if (curRealEndMin === null && planStartMin !== null && planEndMin !== null) {
+        if (curRealEndMin === null && planStartMin !== null && planEndMin2 !== null) {
           // Si la fin réelle n'était pas encore encodée, on l'estime d'emblée via la durée planifiée
-          const plannedDur = spanMinutesBetween(planStartMin, planEndMin);
+          const plannedDur = spanMinutesBetween(planStartMin, planEndMin2);
           const estRealEndStr = formatClockFromMinutes(parsedMin + plannedDur);
           act.realEndTime = estRealEndStr;
           const rEndInp = document.getElementById("act-modal-real-end-input");
@@ -3568,7 +3515,7 @@
 
       if (inputEl) inputEl.dataset.prevTime = normalizedStr;
 
-      const { adjustedIndices, direction } = cascadeActivityTimesFrom(idx, mode, prevAnchorEndMin);
+      const { adjustedIndices, direction } = cascadeActivityTimesFrom(idx, "real", prevAnchorEndMin);
 
       refreshActivityRowSummaryDOM(idx);
       adjustedIndices.forEach(j => refreshActivityRowSummaryDOM(j));
@@ -3583,11 +3530,10 @@
       const noticeEl = document.getElementById("act-modal-cascade-notice");
       if (noticeEl) {
         if (adjustedIndices.length > 0) {
-          const modeLabel = mode === "real" ? "horaires r\u00e9els" : "horaires planifi\u00e9s";
           if (direction === "backward") {
-            noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) recoll\u00e9e(s) plus t\u00f4t (" + modeLabel + ") pour suivre la fin de cette t\u00e2che.";
+            noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) recoll\u00e9e(s) plus t\u00f4t (horaires r\u00e9els) pour suivre la fin de cette t\u00e2che.";
           } else {
-            noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) d\u00e9cal\u00e9e(s) automatiquement (" + modeLabel + ") pour \u00e9viter tout chevauchement.";
+            noticeEl.textContent = "\u2713 " + adjustedIndices.length + " t\u00e2che(s) suivante(s) d\u00e9cal\u00e9e(s) automatiquement (horaires r\u00e9els) pour \u00e9viter tout chevauchement.";
           }
           noticeEl.classList.remove("hidden");
         } else {
@@ -7360,6 +7306,9 @@
       if (field === "decoucherZone") {
         appState.decoucherZoneSource = val ? "manual" : "";
       }
+      if (field === "decoucherLong") {
+        appState.decoucherLongSource = "manual";
+      }
       syncPayrollUIControlsFromState();
       const box = document.getElementById("act-modal-decoucher-box");
       if (box) box.innerHTML = buildDecoucherPickerHtml();
@@ -7603,7 +7552,7 @@
 
       const hasForeignStation = acts.some(a => {
         const loc = String(a.location || "").toUpperCase();
-        return /\b(WPY|CFH|TGR|TERG)\b/.test(loc) || /FRANCE|ALLEMAGNE|LUXEMBOURG|PAYS-BAS|SUISSE|ROOSENDAAL|AIX-LA-CHAPELLE|MAUBEUGE|JEUMONT|AULNOYE|GIVET|BALE|BASLE|VENDIN/i.test(loc);
+        return detectHotelZoneFromLocation(a.location, "") === "INT" || /\b(WPY|CFH|TGR|TERG)\b/.test(loc) || /FRANCE|ALLEMAGNE|LUXEMBOURG|PAYS-BAS|SUISSE|ROOSENDAAL|AIX-LA-CHAPELLE|MAUBEUGE|JEUMONT|AULNOYE|GIVET|BALE|BASLE|VENDIN/i.test(loc);
       });
 
       return hasForeignTrain || hasForeignStation;
@@ -7951,14 +7900,23 @@
       if (initEndInp) appState.initiallyPlannedEnd = initEndInp.value.trim();
       if (chkRappel) appState.grandRappel = Boolean(chkRappel.checked);
       if (chkHol) appState.isHoliday = Boolean(chkHol.checked);
-      if (decModeSel) appState.decoucherMode = decModeSel.value;
+      if (decModeSel) {
+        appState.decoucherMode = decModeSel.value;
+        if (appState.decoucherMode === "none") appState.decoucherLongSource = "";
+      }
       if (decTravelInp) appState.decoucherTravelMin = decTravelInp.value.trim();
       if (decAllerInp) appState.decoucherTravelAllerMin = decAllerInp.value.trim();
       if (decRetourInp) appState.decoucherTravelRetourMin = decRetourInp.value.trim();
       if (decRestInp) appState.decoucherRestHours = decRestInp.value.trim();
       if (chkAddTravel) appState.decoucherAddTravel = Boolean(chkAddTravel.checked);
       if (decZoneSel) appState.decoucherZone = decZoneSel.value;
-      if (chkDecLong) appState.decoucherLong = Boolean(chkDecLong.checked);
+      if (chkDecLong) {
+        const newLongVal = Boolean(chkDecLong.checked);
+        if (newLongVal !== Boolean(appState.decoucherLong)) {
+          appState.decoucherLongSource = "manual";
+        }
+        appState.decoucherLong = newLongVal;
+      }
       if (secStartInp) appState.secondPrestationStart = secStartInp.value.trim();
       if (secEndInp) appState.secondPrestationEnd = secEndInp.value.trim();
       if (secDurInp) appState.secondPrestationDuration = secDurInp.value.trim();
@@ -8339,7 +8297,7 @@ const DAY_NAMES = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const CODES = ['BVTS', 'SIM', 'CTFT', 'CTFP', 'LST', 'BMA', 'LAN', 'RX', 'OO', 'ELH', 'LH', 'MAL', 'REC', 'WKD', 'ZZ', 'ZB', 'BLH', 'BELH', 'BTH', 'BTULH', 'NMBS', '-'];
 const MONTH_FOLDERS = {
   1: '01 - Janvier',
-  2: '02 - Févier',
+  2: '02 - Février',
   3: '03 - Mars',
   4: '04 - Avril',
   5: '05 - Mai',
@@ -8816,16 +8774,7 @@ function rebuildMonthChange() {
     }
   } catch (e) {}
 
-  const days = getDaysInMonth(m, y);
-  while (scheduleData.length < days) {
-    scheduleData.push({
-      day: scheduleData.length + 1,
-      code: '-', start: '', end: '', plannedStart: '', plannedEnd: '', plannedLong: false, lit: 'none', start2: '', end2: '', trajetMin: 0, note: ''
-    });
-  }
-  if (scheduleData.length > days) {
-    scheduleData = scheduleData.slice(0, days);
-  }
+  scheduleData = createBlankSchedule(m, y);
   updateVigieCloudPathPreview();
   renderTable();
   recalculateAll();
@@ -9030,6 +8979,101 @@ function recalculateAll() {
   const traceabilityEvents = [];
   const restAuditEvents = [];
   const activeShifts = [];
+
+  // Continuité inter-mois : lecture des derniers jours du mois précédent (M-1) s'il est sauvegardé
+  const prevMonthNum = (m === 1) ? 12 : (m - 1);
+  const prevYearNum = (m === 1) ? (y - 1) : y;
+  const prevDaysInMonth = getDaysInMonth(prevMonthNum, prevYearNum);
+  const formatVigieDayTag = (dNum) => (dNum >= 1 ? ('J' + dNum) : ('J' + (prevDaysInMonth + dNum) + ' (M-1)'));
+  const formatVigieDaySpan = (d1, d2) => (d1 >= 1 && d2 >= 1 ? ('Jours ' + d1 + '➔' + d2) : (formatVigieDayTag(d1) + '➔' + formatVigieDayTag(d2)));
+
+  let prevTailRows = [];
+  const prevTailShifts = [];
+  try {
+    const prevRaw = localStorage.getItem('rb_railvigie_month_' + prevYearNum + '_' + prevMonthNum);
+    if (prevRaw) {
+      const parsedPrev = JSON.parse(prevRaw);
+      if (parsedPrev && Array.isArray(parsedPrev.scheduleData) && isVigieScheduleNonEmpty(parsedPrev.scheduleData)) {
+        const minTailDay = Math.max(1, prevDaysInMonth - 9);
+        prevTailRows = parsedPrev.scheduleData
+          .filter(pr => pr && pr.day >= minTailDay && pr.day <= prevDaysInMonth)
+          .sort((a, b) => a.day - b.day);
+
+        prevTailRows.forEach(pr => {
+          const relDay = pr.day - prevDaysInMonth; // ex: J31 -> 0, J30 -> -1
+          const isPrevWorked = isWorkedPrestationRow(pr) || isWorkedCode(pr.code);
+          if (isPrevWorked) {
+            if (consecutiveWorkDays === 0) consecutiveStartDay = relDay;
+            consecutiveWorkDays++;
+            if (daysWithoutRxStreak === 0) rxStreakStartDay = relDay;
+            daysWithoutRxStreak++;
+          } else if (pr.code === 'OO') {
+            consecutiveWorkDays = 0;
+            consecutiveStartDay = null;
+            if (daysWithoutRxStreak > 0) daysWithoutRxStreak++;
+          } else {
+            consecutiveWorkDays = 0;
+            consecutiveStartDay = null;
+            daysWithoutRxStreak = 0;
+            rxStreakStartDay = null;
+          }
+
+          if (isWorkedPrestationRow(pr)) {
+            const psMin = parseTimeToMin(pr.start);
+            const peMin = parseTimeToMin(pr.end);
+            const pAbsStart = (relDay - 1) * 1440 + psMin;
+            const pAbsEnd = peMin >= psMin ? (relDay - 1) * 1440 + peMin : relDay * 1440 + peMin;
+            const pPlanSMin = parseTimeToMin(pr.plannedStart || pr.start);
+            const pPlanEMin = parseTimeToMin(pr.plannedEnd || pr.end);
+            const pPlannedAbsStart = pPlanSMin !== null ? ((relDay - 1) * 1440 + pPlanSMin) : pAbsStart;
+            const pPlannedAbsEnd = (pPlanSMin !== null && pPlanEMin !== null)
+              ? (pPlanEMin >= pPlanSMin ? (relDay - 1) * 1440 + pPlanEMin : relDay * 1440 + pPlanEMin)
+              : pAbsEnd;
+            const prevWeekKey = getVigieISOWeekKey(prevYearNum, prevMonthNum, pr.day);
+
+            prevTailShifts.push({
+              day: relDay,
+              isPrevMonth: true,
+              weekKey: prevWeekKey,
+              absStart: pAbsStart,
+              absEnd: pAbsEnd,
+              plannedAbsStart: pPlannedAbsStart,
+              plannedAbsEnd: pPlannedAbsEnd,
+              plannedLong: Boolean(pr.plannedLong),
+              lit: pr.lit,
+              startStr: pr.start,
+              endStr: pr.end,
+              plannedStartStr: pr.plannedStart || pr.start,
+              plannedEndStr: pr.plannedEnd || pr.end,
+              flagsRef: null
+            });
+
+            if (pr.lit === '2') {
+              const s2 = parseTimeToMin(pr.start2);
+              const e2 = parseTimeToMin(pr.end2);
+              if (s2 !== null && e2 !== null) {
+                let absS2 = (relDay - 1) * 1440 + s2;
+                if (absS2 < pAbsEnd) absS2 += 1440;
+                let absE2 = e2 >= s2 ? (relDay - 1) * 1440 + e2 : relDay * 1440 + e2;
+                if (absE2 < absS2) absE2 += 1440;
+                prevTailShifts.push({
+                  day: relDay,
+                  isPrevMonth: true,
+                  weekKey: prevWeekKey,
+                  absStart: absS2,
+                  absEnd: absE2,
+                  lit: 'retour_court',
+                  startStr: pr.start2,
+                  endStr: pr.end2,
+                  flagsRef: null
+                });
+              }
+            }
+          }
+        });
+      }
+    }
+  } catch (e) {}
 
   scheduleData.forEach(r => {
     const dow = getDayOfWeek(y, m, r.day);
@@ -9258,8 +9302,8 @@ function recalculateAll() {
         restAuditEvents.push({
           level: 'warn',
           day: r.day,
-          title: 'Jours ' + consecutiveStartDay + '➔' + r.day + ' — 7e jour de travail consécutif atteint (Maximum autorisé)',
-          detail: 'Série de 7 jours travaillés de suite (du J' + consecutiveStartDay + ' au J' + r.day + '). Il est interdit de travailler plus de 7 jours de suite : un repos RX doit obligatoirement être placé le 8e jour.'
+          title: formatVigieDaySpan(consecutiveStartDay, r.day) + ' — 7e jour de travail consécutif atteint (Maximum autorisé)',
+          detail: 'Série de 7 jours travaillés de suite (du ' + formatVigieDayTag(consecutiveStartDay) + ' au J' + r.day + '). Il est interdit de travailler plus de 7 jours de suite : un repos RX doit obligatoirement être placé le 8e jour.'
         });
       } else if (consecutiveWorkDays > 7) {
         flags.push('<span class="badge b-err">INFRACTION ' + consecutiveWorkDays + 'j consécutifs (&gt;7j max)</span>');
@@ -9267,8 +9311,8 @@ function recalculateAll() {
         restAuditEvents.push({
           level: 'err',
           day: r.day,
-          title: 'Jours ' + consecutiveStartDay + '➔' + r.day + ' — INFRACTION : ' + consecutiveWorkDays + ' jours travaillés consécutifs (> 7 jours max)',
-          detail: 'Série de ' + consecutiveWorkDays + ' jours travaillés de suite sans repos (du J' + consecutiveStartDay + ' au J' + r.day + '). Nous ne pouvons pas travailler plus de 7 jours de suite : un RX doit au moins être placé tous les 8 jours.'
+          title: formatVigieDaySpan(consecutiveStartDay, r.day) + ' — INFRACTION : ' + consecutiveWorkDays + ' jours travaillés consécutifs (> 7 jours max)',
+          detail: 'Série de ' + consecutiveWorkDays + ' jours travaillés de suite sans repos (du ' + formatVigieDayTag(consecutiveStartDay) + ' au J' + r.day + '). Nous ne pouvons pas travailler plus de 7 jours de suite : un RX doit au moins être placé tous les 8 jours.'
         });
       } else if (daysWithoutRxStreak >= 8) {
         flags.push('<span class="badge b-err">INFRACTION ' + daysWithoutRxStreak + 'j sans RX (OO seul)</span>');
@@ -9276,8 +9320,8 @@ function recalculateAll() {
         restAuditEvents.push({
           level: 'err',
           day: r.day,
-          title: 'Jours ' + rxStreakStartDay + '➔' + r.day + ' — INFRACTION : ' + daysWithoutRxStreak + ' jours sans repos RX (RX obligatoire tous les 8 jours)',
-          detail: 'Aucun jour de repos RX posé entre le J' + rxStreakStartDay + ' et le J' + r.day + ' (série uniquement coupée par un alternement OO < 38h). Un RX doit au moins être placé tous les 8 jours.'
+          title: formatVigieDaySpan(rxStreakStartDay, r.day) + ' — INFRACTION : ' + daysWithoutRxStreak + ' jours sans repos RX (RX obligatoire tous les 8 jours)',
+          detail: 'Aucun jour de repos RX posé entre le ' + formatVigieDayTag(rxStreakStartDay) + ' et le J' + r.day + ' (série uniquement coupée par un alternement OO < 38h). Un RX doit au moins être placé tous les 8 jours.'
         });
       }
     } else if (r.code === 'OO') {
@@ -9291,8 +9335,8 @@ function recalculateAll() {
           restAuditEvents.push({
             level: 'err',
             day: r.day,
-            title: 'Jours ' + rxStreakStartDay + '➔' + r.day + ' — INFRACTION : Alternement OO posé le ' + daysWithoutRxStreak + 'e jour sans RX',
-            detail: 'Après 7 jours sans RX depuis le J' + rxStreakStartDay + ', un repos périodique RX (>= 38h) est obligatoire au plus tard le 8e jour (un simple OO ne suffit pas).'
+            title: formatVigieDaySpan(rxStreakStartDay, r.day) + ' — INFRACTION : Alternement OO posé le ' + daysWithoutRxStreak + 'e jour sans RX',
+            detail: 'Après 7 jours sans RX depuis le ' + formatVigieDayTag(rxStreakStartDay) + ', un repos périodique RX (>= 38h) est obligatoire au plus tard le 8e jour (un simple OO ne suffit pas).'
           });
         }
       }
@@ -9327,6 +9371,43 @@ function recalculateAll() {
   let pendingDebtOriginDay = null;
   const weeklyReductionsCount = {};
 
+  const combinedScheduleForBetween = prevTailRows
+    .map(pr => ({ day: pr.day - prevDaysInMonth, code: pr.code }))
+    .concat(scheduleData);
+
+  // Amorcer la dette de rattrapage et les réductions hebdomadaires depuis la fin de M-1 (sans comptabiliser M-1 dans les KPI du mois M)
+  if (prevTailShifts.length > 0) {
+    for (let pi = 1; pi < prevTailShifts.length; pi++) {
+      const pPrev = prevTailShifts[pi - 1];
+      const pCurr = prevTailShifts[pi];
+      const pRestMin = pCurr.absStart - pPrev.absEnd;
+      const pBetween = combinedScheduleForBetween.filter(d => d.day > pPrev.day && d.day < pCurr.day);
+      const pRx = pBetween.filter(d => d.code === 'RX').length;
+      const pOo = pBetween.filter(d => d.code === 'OO').length;
+      const pHotel = (pPrev.lit === 'aller') && isRetourLit(pCurr.lit) && (pPrev.day !== pCurr.day);
+
+      if (pHotel) {
+        // Le rattrapage saute automatiquement le découcher
+      } else if (pRx > 0 || pOo > 0) {
+        pendingHomeRestDebtMin = 0;
+        pendingDebtOriginDay = null;
+      } else {
+        if (pendingHomeRestDebtMin > 0) {
+          pendingHomeRestDebtMin = 0;
+          pendingDebtOriginDay = null;
+        }
+        if (pRestMin < 14 * 60) {
+          pendingHomeRestDebtMin = 14 * 60 - pRestMin;
+          pendingDebtOriginDay = pCurr.day;
+          weeklyReductionsCount[pCurr.weekKey] = (weeklyReductionsCount[pCurr.weekKey] || 0) + 1;
+        }
+      }
+    }
+    if (activeShifts.length > 0) {
+      activeShifts.unshift(prevTailShifts[prevTailShifts.length - 1]);
+    }
+  }
+
   for (let i = 1; i < activeShifts.length; i++) {
     const prev = activeShifts[i - 1];
     const curr = activeShifts[i];
@@ -9335,7 +9416,7 @@ function recalculateAll() {
     const flagsCell = document.getElementById('cell-flags-' + curr.day);
     const rowEl = document.getElementById('row-' + curr.day);
 
-    const betweenDays = scheduleData.filter(d => d.day > prev.day && d.day < curr.day);
+    const betweenDays = combinedScheduleForBetween.filter(d => d.day > prev.day && d.day < curr.day);
     const rxCount = betweenDays.filter(d => d.code === 'RX').length;
     const ooCount = betweenDays.filter(d => d.code === 'OO').length;
     const isHotelRest = (prev.lit === 'aller') && isRetourLit(curr.lit) && (prev.day !== curr.day);
@@ -9369,7 +9450,7 @@ function recalculateAll() {
 
       let ruleReason = '';
       if (wasPlannedLong && betweenEndsMin <= 24 * 60) {
-        ruleReason = 'Long prévu (' + formatMinToHHMM(plannedBetweenEndsMin) + ' > 24h) maintenu LONG malgré dépassement J' + prev.day + ' (écart final ' + formatMinToHHMM(betweenEndsMin) + ')';
+        ruleReason = 'Long prévu (' + formatMinToHHMM(plannedBetweenEndsMin) + ' > 24h) maintenu LONG malgré dépassement ' + formatVigieDayTag(prev.day) + ' (écart final ' + formatMinToHHMM(betweenEndsMin) + ')';
       } else if (promotedToLongBy25hOverrun) {
         ruleReason = 'Court prévu (' + formatMinToHHMM(plannedBetweenEndsMin) + ') promu en LONG car dépassement J' + curr.day + ' avec écart final > 25h00 (' + formatMinToHHMM(betweenEndsMin) + ')';
       } else if (!wasPlannedLong && betweenEndsMin > 24 * 60 && betweenEndsMin <= 25 * 60) {
@@ -9380,6 +9461,7 @@ function recalculateAll() {
 
       decoucherDetails.push({
         allerDay: prev.day,
+        allerDayLabel: formatVigieDayTag(prev.day),
         retourDay: curr.day,
         type: decTypeLabel,
         hotelRestMin: restMin,
@@ -9402,19 +9484,19 @@ function recalculateAll() {
         restAuditEvents.push({
           level: 'err',
           day: curr.day,
-          title: 'Jours ' + prev.day + '➔' + curr.day + ' — INFRACTION Découcher ' + decTypeLabel + ' : Repos Hôtel < 9h00 (' + formatMinToHHMM(restMin) + ')',
-          detail: 'Fin J' + prev.day + ' à ' + prev.endStr + ', reprise J' + curr.day + ' à ' + curr.startStr + ' (fin à ' + curr.endStr + '). ' + ruleReason + '. Minimum hôtel : 9h00.'
+          title: formatVigieDaySpan(prev.day, curr.day) + ' — INFRACTION Découcher ' + decTypeLabel + ' : Repos Hôtel < 9h00 (' + formatMinToHHMM(restMin) + ')',
+          detail: 'Fin ' + formatVigieDayTag(prev.day) + ' à ' + prev.endStr + ', reprise J' + curr.day + ' à ' + curr.startStr + ' (fin à ' + curr.endStr + '). ' + ruleReason + '. Minimum hôtel : 9h00.'
         });
       } else {
         const reportMsg = pendingHomeRestDebtMin > 0
-          ? ' (Rattrapage en attente de +' + formatMinToHHMM(pendingHomeRestDebtMin) + ' du J' + pendingDebtOriginDay + ' reporté au repos domicile suivant)'
+          ? ' (Rattrapage en attente de +' + formatMinToHHMM(pendingHomeRestDebtMin) + ' du ' + formatVigieDayTag(pendingDebtOriginDay) + ' reporté au repos domicile suivant)'
           : '';
         if (restCell) restCell.innerHTML = '<span class="badge ' + (isLongDecoucher ? 'b-warn' : 'b-info') + '">Hôtel ' + formatMinToHHMM(restMin) + ' (' + decTypeLabel + ')</span>';
         restAuditEvents.push({
           level: 'info',
           day: curr.day,
-          title: 'Jours ' + prev.day + '➔' + curr.day + ' — Découcher ' + decTypeLabel + ' conforme (Repos Hôtel : ' + formatMinToHHMM(restMin) + ')',
-          detail: 'Fin 1re presta J' + prev.day + ' à ' + prev.endStr + ' ➔ Fin 2e presta J' + curr.day + ' à ' + curr.endStr + ' : ' + ruleReason + '.' + reportMsg
+          title: formatVigieDaySpan(prev.day, curr.day) + ' — Découcher ' + decTypeLabel + ' conforme (Repos Hôtel : ' + formatMinToHHMM(restMin) + ')',
+          detail: 'Fin 1re presta ' + formatVigieDayTag(prev.day) + ' à ' + prev.endStr + ' ➔ Fin 2e presta J' + curr.day + ' à ' + curr.endStr + ' : ' + ruleReason + '.' + reportMsg
         });
       }
     } else if (rxCount > 0 || ooCount > 0) {
@@ -9429,8 +9511,8 @@ function recalculateAll() {
         restAuditEvents.push({
           level: 'err',
           day: curr.day,
-          title: 'Jours ' + prev.day + '➔' + curr.day + ' — ERREUR RX (' + rxCount + ' RX) : ' + formatMinToHHMM(restMin) + ' au lieu de ' + (requiredRxMin / 60) + 'h00',
-          detail: 'Pour ' + rxCount + ' RX consécutif(s) (38h + ' + (rxCount - 1) + '×24h = ' + (requiredRxMin / 60) + 'h00), il manque ' + formatMinToHHMM(missingMin) + ' entre J' + prev.day + ' (' + prev.endStr + ') et J' + curr.day + ' (' + curr.startStr + '). Un RX doit obligatoirement être remplacé par un Alternement (OO).'
+          title: formatVigieDaySpan(prev.day, curr.day) + ' — ERREUR RX (' + rxCount + ' RX) : ' + formatMinToHHMM(restMin) + ' au lieu de ' + (requiredRxMin / 60) + 'h00',
+          detail: 'Pour ' + rxCount + ' RX consécutif(s) (38h + ' + (rxCount - 1) + '×24h = ' + (requiredRxMin / 60) + 'h00), il manque ' + formatMinToHHMM(missingMin) + ' entre ' + formatVigieDayTag(prev.day) + ' (' + prev.endStr + ') et J' + curr.day + ' (' + curr.startStr + '). Un RX doit obligatoirement être remplacé par un Alternement (OO).'
         });
       } else if (ooCount > 0) {
         if (restMin < fullRxEquivalentMin) {
@@ -9438,7 +9520,7 @@ function recalculateAll() {
           restAuditEvents.push({
             level: 'ok',
             day: curr.day,
-            title: 'Jours ' + prev.day + '➔' + curr.day + ' — Alternement (OO) justifié (' + formatMinToHHMM(restMin) + ' < ' + (fullRxEquivalentMin / 60) + 'h00)',
+            title: formatVigieDaySpan(prev.day, curr.day) + ' — Alternement (OO) justifié (' + formatMinToHHMM(restMin) + ' < ' + (fullRxEquivalentMin / 60) + 'h00)',
             detail: 'Les ' + (fullRxEquivalentMin / 60) + 'h00 pour ' + totalRestDaysCount + ' jour(s) RX ne pouvant pas être atteintes (' + formatMinToHHMM(restMin) + '), le remplacement d\'un RX par un Alternement (OO) est conforme.'
           });
         } else {
@@ -9447,7 +9529,7 @@ function recalculateAll() {
           restAuditEvents.push({
             level: 'err',
             day: curr.day,
-            title: 'Jours ' + prev.day + '➔' + curr.day + ' — ANOMALIE Alternement (OO) : Intervalle de ' + formatMinToHHMM(restMin) + ' (>= ' + (fullRxEquivalentMin / 60) + 'h00)',
+            title: formatVigieDaySpan(prev.day, curr.day) + ' — ANOMALIE Alternement (OO) : Intervalle de ' + formatMinToHHMM(restMin) + ' (>= ' + (fullRxEquivalentMin / 60) + 'h00)',
             detail: 'L\'intervalle (' + formatMinToHHMM(restMin) + ') respecte les ' + (fullRxEquivalentMin / 60) + 'h00 requises pour ' + totalRestDaysCount + ' RX : un jour de repos RX doit être inscrit à la place de l\'alternement (OO).'
           });
         }
@@ -9466,13 +9548,13 @@ function recalculateAll() {
             level: 'err',
             day: curr.day,
             title: 'Jour ' + curr.day + ' — INFRACTION Rattrapage non rendu (' + formatMinToHHMM(restMin) + ' au lieu de ' + formatMinToHHMM(expectedMin) + ')',
-            detail: 'Suite au repos réduit du J' + pendingDebtOriginDay + ', cet intervalle à domicile devait être d\'au moins 14h00 + ' + formatMinToHHMM(pendingHomeRestDebtMin) + ' = ' + formatMinToHHMM(expectedMin) + '.'
+            detail: 'Suite au repos réduit du ' + formatVigieDayTag(pendingDebtOriginDay) + ', cet intervalle à domicile devait être d\'au moins 14h00 + ' + formatMinToHHMM(pendingHomeRestDebtMin) + ' = ' + formatMinToHHMM(expectedMin) + '.'
           });
         } else {
           restAuditEvents.push({
             level: 'ok',
             day: curr.day,
-            title: 'Jour ' + curr.day + ' — Rattrapage du repos réduit (J' + pendingDebtOriginDay + ') bien restitué (' + formatMinToHHMM(restMin) + ')',
+            title: 'Jour ' + curr.day + ' — Rattrapage du repos réduit (' + formatVigieDayTag(pendingDebtOriginDay) + ') bien restitué (' + formatMinToHHMM(restMin) + ')',
             detail: 'Les +' + formatMinToHHMM(pendingHomeRestDebtMin) + ' manquants ont bien été ajoutés aux 14h00 (attendu : ' + formatMinToHHMM(expectedMin) + ').'
           });
         }
@@ -9495,7 +9577,7 @@ function recalculateAll() {
             level: 'err',
             day: curr.day,
             title: 'Jour ' + curr.day + ' — INFRACTION GRAVE : Repos domicile < 9h00 (' + formatMinToHHMM(restMin) + ')',
-            detail: 'Fin J' + prev.day + ' à ' + prev.endStr + ', reprise J' + curr.day + ' à ' + curr.startStr + '. En dessous du minimum absolu de 9h00.'
+            detail: 'Fin ' + formatVigieDayTag(prev.day) + ' à ' + prev.endStr + ', reprise J' + curr.day + ' à ' + curr.startStr + '. En dessous du minimum absolu de 9h00.'
           });
         } else if (restMin <= 12 * 60) {
           abnormalRest12Count++;
@@ -9505,7 +9587,7 @@ function recalculateAll() {
             level: 'err',
             day: curr.day,
             title: 'Jour ' + curr.day + ' — ANOMALIE : Repos réduit à 12h00 ou moins (' + formatMinToHHMM(restMin) + ')',
-            detail: 'Intervalle J' + prev.day + ' (' + prev.endStr + ') ➔ J' + curr.day + ' (' + curr.startStr + ') = ' + formatMinToHHMM(restMin) + ' (<= 12h00). Temps manquant à rendre au prochain repos domicile (hors découcher) : +' + formatMinToHHMM(shortfall) + '.'
+            detail: 'Intervalle ' + formatVigieDayTag(prev.day) + ' (' + prev.endStr + ') ➔ J' + curr.day + ' (' + curr.startStr + ') = ' + formatMinToHHMM(restMin) + ' (<= 12h00). Temps manquant à rendre au prochain repos domicile (hors découcher) : +' + formatMinToHHMM(shortfall) + '.'
           });
         } else {
           if (restCell) restCell.innerHTML = '<span class="badge b-warn">Réduit ' + formatMinToHHMM(restMin) + ' (-' + formatMinToHHMM(shortfall) + ')</span>';
@@ -10252,7 +10334,7 @@ function buildAuditJsPDF() {
   const decSummaryText = rep.hotelCount + ' (' + rep.shortHotelCount + ' Court(s) <=24h / ' + rep.longHotelCount + ' Long(s) >24h)';
   const decDetailListText = rep.decoucherDetails && rep.decoucherDetails.length
     ? rep.decoucherDetails.map(d =>
-        'J' + d.allerDay + '->J' + d.retourDay + ' : Découcher ' + d.type +
+        (d.allerDayLabel || ('J' + d.allerDay)) + '->J' + d.retourDay + ' : Découcher ' + d.type +
         ' (Écart entre les 2 fins : ' + formatMinToHHMM(d.betweenEndsMin) + ' | Repos hôtel : ' + formatMinToHHMM(d.hotelRestMin) + ')'
       ).join(' ; ')
     : 'Aucun découcher sur la période';
@@ -10622,7 +10704,9 @@ function syncPrestationFromSyntheseToVigie() {
             row.lit = 'aller';
             row.trajetMin = parseInt(appState.decoucherTravelMin || '0', 10) || 0;
           } else if (appState.decoucherMode === 'retour_lit2') {
-            if (row.lit === 'none' || row.lit === 'aller') {
+            if (appState.decoucherLongSource === 'manual') {
+              row.lit = appState.decoucherLong ? 'retour_long' : 'retour_court';
+            } else if (row.lit === 'none' || row.lit === 'aller') {
               row.lit = 'retour';
             }
             row.trajetMin = parseInt(appState.decoucherTravelMin || '0', 10) || 0;
@@ -10644,7 +10728,7 @@ function syncPrestationFromSyntheseToVigie() {
           // selon la règle : Long prévu (>24h) reste toujours Long ; Court prévu (<=24h) devient Long si dépassement 2e presta > 25h00 entre les 2 fins
           if (lastComputedReport && Array.isArray(lastComputedReport.decoucherDetails)) {
             const decMatch = lastComputedReport.decoucherDetails.find(d => d.retourDay === dDay || d.allerDay === dDay);
-            if (decMatch && appState.decoucherMode === 'retour_lit2') {
+            if (decMatch && appState.decoucherMode === 'retour_lit2' && appState.decoucherLongSource !== 'manual') {
               const shouldBeLong = (decMatch.type === 'LONG');
               if (appState.decoucherLong !== shouldBeLong) {
                 appState.decoucherLong = shouldBeLong;
@@ -10730,7 +10814,7 @@ function updateLiveVigieAlertBanner(activeDayNum) {
 
   if (activeDec) {
     html += '<div class="leading-snug pt-1 border-t border-white/10 text-sky-200">' +
-      '<strong>🛏️ Découcher J' + activeDec.allerDay + '➔J' + activeDec.retourDay + ' : ' + activeDec.type + '</strong> — ' +
+      '<strong>🛏️ Découcher ' + (activeDec.allerDayLabel || ('J' + activeDec.allerDay)) + '➔J' + activeDec.retourDay + ' : ' + activeDec.type + '</strong> — ' +
       escapeHtml(activeDec.ruleReason) +
     '</div>';
   }
