@@ -314,6 +314,8 @@
     .vigie-scope #tabPanel-4 tr.row-rx td:first-child { background: #332c44; }
     .vigie-scope #tabPanel-4 tr.row-oo td:first-child { background: #213451; }
     .vigie-scope #tabPanel-4 tr.row-anomaly td:first-child { background: #4c2f3d !important; }
+    .vigie-scope #tabPanel-4 tr.row-today { outline: 1px solid rgba(245, 158, 11, 0.65); outline-offset: -1px; }
+    .vigie-scope #tabPanel-4 tr.row-today td:first-child { box-shadow: inset 3px 0 0 var(--accent), inset -1px 0 0 var(--border); color: var(--accent); }
     .vigie-scope td input, .vigie-scope td select {
       padding: 4px 5px;
       font-size: 0.78rem;
@@ -928,6 +930,8 @@
       </div>
 
       <div id="duration-warning" class="hidden bg-rose-950/80 border border-rose-700 rounded-xl p-2 text-[11px] text-rose-200"></div>
+      <!-- ALERTE AUTOMATIQUE REAL-TIME >= 61 MIN (REGIME B) -->
+      <div id="realtime-overrun-banner" class="hidden rounded-xl p-2.5 text-[11px] border bg-sky-950/80 border-sky-500/70 text-sky-100"></div>
       <!-- ALERTE AUTOMATIQUE RAILVIGIE (INTERVALLES, REPOS <14H / <=12H, DECOUCHER LONG/COURT, RX/OO) -->
       <div id="vigie-live-alert-banner" class="hidden rounded-xl p-2.5 text-[11px] space-y-1.5 border"></div>
     </section>
@@ -1240,12 +1244,22 @@
           </label>
         </div>
 
-        <div id="saved-days-list" class="space-y-2 pt-2"></div>
+        <div class="pt-1">
+          <input type="text" id="history-search-input" oninput="renderSavedDaysList()" placeholder="Rechercher par date, n&deg; service, train ou conducteur..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none" />
+        </div>
+
+        <div id="saved-days-list" class="space-y-2 pt-1"></div>
+      </div>
+
+      <div class="text-center text-[11px] font-mono text-slate-500 pt-1">
+        RB RailSynth&egrave;se + RB RailVigie &bull; <span id="app-version-label" class="text-amber-400/90 font-bold">v24</span>
       </div>
 
     </div>
 
   </main>
+
+  <datalist id="stations-datalist"></datalist>
 
   <!-- BARRE DE NAVIGATION INFERIEURE RAILSYNTHESE (6 ONGLETS COLORÉS COMME RAILVIGIE) -->
   <nav id="nav-bottom-synthese" class="no-print" role="tablist">
@@ -2893,7 +2907,18 @@
       renderTrainBulletins();
       renderOtherDocs();
       updateCloudPathPreview();
+      refreshStationsDatalist();
       document.getElementById("station-total").textContent = Object.keys(appState.stations).length;
+    }
+
+    function refreshStationsDatalist() {
+      const dl = document.getElementById("stations-datalist");
+      if (!dl) return;
+      const entries = Object.entries(appState.stations || BASE_STATIONS)
+        .sort((a, b) => a[1].localeCompare(b[1], "fr", { sensitivity: "base" }));
+      dl.innerHTML = entries.map(([code, name]) =>
+        '<option value="' + escapeHtml(code) + '">' + escapeHtml(name) + '</option>'
+      ).join("");
     }
 
     function renderServiceSheetPreview() {
@@ -3140,16 +3165,29 @@
         ? '<div id="act-modal-decoucher-box">' + buildDecoucherPickerHtml() + '</div>'
         : "";
 
+      const cleanLegTrainNo = String(act.trainNo || "").trim();
+      const matchedRebuIdx = (isLeg && cleanLegTrainNo)
+        ? appState.trains.findIndex(tr => String(tr.case3_trainNo || "").trim() === cleanLegTrainNo)
+        : -1;
+      const legRebuBridgeBtnHtml = isLeg
+        ? '<button type="button" onclick="openOrCreateRebuFromLeg(' + idx + ')" class="w-full py-2 px-3 rounded-xl bg-indigo-600/25 active:bg-indigo-600/40 border border-indigo-400/50 text-xs font-bold text-indigo-200 flex items-center justify-center gap-1.5">' +
+            '<span>&#128646; ' + (matchedRebuIdx >= 0 ? ('Ouvrir / Synchro REBU ' + escapeHtml(cleanLegTrainNo)) : ('Cr&eacute;er REBU pr&eacute;-rempli' + (cleanLegTrainNo ? (' (' + escapeHtml(cleanLegTrainNo) + ')') : ''))) + '</span>' +
+          '</button>'
+        : "";
+
       const locosInputsHtml = showLocos
-        ? '<div class="grid grid-cols-2 gap-2.5">' +
-            '<div>' +
-              '<label class="act-zoom-label block font-bold uppercase text-teal-300 mb-1" style="font-size:' + labelPx + 'px;">N&deg; Loco 1</label>' +
-              '<input type="text" value="' + escapeHtml(act.loco1 || "") + '" placeholder="Ex: 1312" oninput="updateActivity(' + idx + ', \'loco1\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-teal-500/60 focus:border-teal-400 rounded-xl px-3 py-2.5 font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
+        ? '<div class="space-y-2">' +
+            '<div class="grid grid-cols-2 gap-2.5">' +
+              '<div>' +
+                '<label class="act-zoom-label block font-bold uppercase text-teal-300 mb-1" style="font-size:' + labelPx + 'px;">N&deg; Loco 1</label>' +
+                '<input type="text" value="' + escapeHtml(act.loco1 || "") + '" placeholder="Ex: 1312" oninput="updateActivity(' + idx + ', \'loco1\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-teal-500/60 focus:border-teal-400 rounded-xl px-3 py-2.5 font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
+              '</div>' +
+              '<div>' +
+                '<label class="act-zoom-label block font-bold uppercase text-teal-300 mb-1" style="font-size:' + labelPx + 'px;">N&deg; Loco 2</label>' +
+                '<input type="text" value="' + escapeHtml(act.loco2 || "") + '" placeholder="Ex: 1345" oninput="updateActivity(' + idx + ', \'loco2\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-teal-500/60 focus:border-teal-400 rounded-xl px-3 py-2.5 font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
+              '</div>' +
             '</div>' +
-            '<div>' +
-              '<label class="act-zoom-label block font-bold uppercase text-teal-300 mb-1" style="font-size:' + labelPx + 'px;">N&deg; Loco 2</label>' +
-              '<input type="text" value="' + escapeHtml(act.loco2 || "") + '" placeholder="Ex: 1345" oninput="updateActivity(' + idx + ', \'loco2\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-teal-500/60 focus:border-teal-400 rounded-xl px-3 py-2.5 font-mono font-bold text-teal-200 uppercase focus:outline-none" />' +
-            '</div>' +
+            legRebuBridgeBtnHtml +
           '</div>'
         : "";
 
@@ -3233,7 +3271,7 @@
             '</div>' +
             '<div class="col-span-4">' +
               '<label class="act-zoom-label block text-slate-400 mb-1" style="font-size:' + labelPx + 'px;">Gare(s)</label>' +
-              '<input type="text" value="' + escapeHtml(act.location || "") + '" placeholder="GLI - FGZH" oninput="updateActivity(' + idx + ', \'location\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 font-mono uppercase text-white" />' +
+              '<input type="text" list="stations-datalist" value="' + escapeHtml(act.location || "") + '" placeholder="GLI - FGZH" oninput="updateActivity(' + idx + ', \'location\', this.value)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 font-mono uppercase text-white" />' +
             '</div>' +
           '</div>' +
 
@@ -3643,12 +3681,85 @@
       saveState();
     }
 
+    function openOrCreateRebuFromLeg(actIdx) {
+      const act = appState.activities[actIdx];
+      if (!act) return;
+      const trNo = String(act.trainNo || "").trim();
+      const locParts = String(act.location || "").split(/\s*-\s*/).map(s => s.trim()).filter(Boolean);
+      const fromSt = locParts.length >= 1 ? abbreviateStationName(locParts[0]) : "";
+      const toSt = locParts.length >= 2 ? abbreviateStationName(locParts[locParts.length - 1]) : "";
+      const locosStr = formatActivityLocosLabel(act);
+
+      let targetIdx = trNo ? appState.trains.findIndex(t => String(t.case3_trainNo || "").trim() === trNo) : -1;
+      let created = false;
+
+      if (targetIdx >= 0) {
+        const t = appState.trains[targetIdx];
+        if (!t.case5_from && fromSt) t.case5_from = fromSt;
+        if (!t.case6_to && toSt) t.case6_to = toSt;
+        if (!t.case4_date && appState.serviceDate) t.case4_date = formatToDDMMYYYY(appState.serviceDate);
+        if (locosStr && (!t.a1_case15_locos || /compl/i.test(t.a1_case15_locos))) {
+          t.a1_case15_locos = locosStr;
+        } else if (locosStr && t.a1_case15_locos && !t.a1_case15_locos.includes(locosStr)) {
+          if (/^T\d{2}$/i.test(t.a1_case15_locos.trim())) {
+            t.a1_case15_locos = t.a1_case15_locos.trim() + " - " + locosStr;
+          }
+        }
+      } else {
+        const newTrain = createTrainObject({
+          case3_trainNo: trNo,
+          case4_date: formatToDDMMYYYY(appState.serviceDate || ""),
+          case5_from: fromSt,
+          case6_to: toSt,
+          a1_case15_locos: locosStr,
+          addedOrder: getNextDocOrder()
+        });
+        appState.trains.push(newTrain);
+        targetIdx = appState.trains.length - 1;
+        created = true;
+      }
+
+      closeActivityEditorModal();
+      renderTrainBulletins();
+      saveState();
+      switchMobileTab("trains");
+      setTimeout(() => {
+        const cardEl = document.getElementById("rebu-card-" + targetIdx);
+        if (cardEl) cardEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+      showStatus(created
+        ? ("REBU pr\u00e9-rempli cr\u00e9\u00e9 pour le train " + (trNo || ("#" + (targetIdx + 1))) + " !")
+        : ("REBU du train " + trNo + " synchronis\u00e9 et ouvert !"));
+    }
+
     function updateActivity(idx, field, val) {
       appState.activities[idx][field] = val;
       refreshActivityRowSummaryDOM(idx);
       checkServiceDuration();
       saveState();
       const act = appState.activities[idx];
+      if (act && (field === "loco1" || field === "loco2") && act.type === "LEG" && String(act.trainNo || "").trim() !== "") {
+        const trNo = String(act.trainNo).trim();
+        const locosStr = formatActivityLocosLabel(act);
+        if (locosStr && Array.isArray(appState.trains)) {
+          let touched = false;
+          appState.trains.forEach((tr, tIdx) => {
+            if (String(tr.case3_trainNo || "").trim() === trNo) {
+              if (!tr.a1_case15_locos || tr._locosAutoSyncedFromLeg) {
+                tr.a1_case15_locos = locosStr;
+                tr._locosAutoSyncedFromLeg = true;
+                const locoEl = document.getElementById("rebu-hdr-loco-" + tIdx);
+                if (locoEl) locoEl.textContent = locosStr;
+                touched = true;
+              }
+            }
+          });
+          if (touched) {
+            renderTrainBulletins();
+            saveState();
+          }
+        }
+      }
       if (act && field === "location" && /^(DECUIT3?|UITDEC)$/i.test(String(act.type || "").trim())) {
         if (appState.decoucherZoneSource !== "manual") {
           const detected = detectHotelZoneFromLocation(val, "");
@@ -4171,9 +4282,25 @@
       saveState();
     }
 
+    function buildRebuBrakeCheckHtml(massStr, mfStr, pctStr) {
+      const mass = parseFloat(String(massStr || "").replace(",", "."));
+      const mf = parseFloat(String(mfStr || "").replace(",", "."));
+      const pct = parseFloat(String(pctStr || "").replace(",", "."));
+      if (!isFinite(mass) || mass <= 0 || !isFinite(mf) || mf <= 0 || !isFinite(pct)) return "";
+      const expectedPct = Math.floor((mf * 100) / mass);
+      const enteredPct = Math.round(pct);
+      if (enteredPct === expectedPct) return "";
+      return '<div class="rounded-lg bg-amber-950/70 border border-amber-500/60 px-2.5 py-1.5 text-[11px] text-amber-200 font-mono">' +
+        '<strong>&#9888; V&eacute;rif. freinage :</strong> Mf (' + escapeHtml(String(mfStr)) + ' t) / Masse (' + escapeHtml(String(massStr)) + ' t) = <strong>' + expectedPct + ' %</strong> (encod&eacute; : ' + enteredPct + ' %)' +
+      '</div>';
+    }
+
     function updateTrain(idx, field, value) {
       const t = appState.trains[idx];
       if (!t) return;
+      if (field === "a1_case15_locos") {
+        t._locosAutoSyncedFromLeg = false;
+      }
       if (field === "case5_from" || field === "case6_to") {
         t[field] = abbreviateStationName(value);
       } else {
@@ -4195,6 +4322,10 @@
       if (massEl) massEl.textContent = (t.a1_case19_4_mass || "-") + "t";
       const mfEl = document.getElementById("rebu-hdr-mf-" + idx);
       if (mfEl) mfEl.textContent = (t.a1_case20_41_mf || "-") + " / " + (t.a1_case20_42_percent || "-") + "%";
+      const chkA1 = document.getElementById("rebu-brake-check-a1-" + idx);
+      if (chkA1) chkA1.innerHTML = buildRebuBrakeCheckHtml(t.a1_case19_4_mass, t.a1_case20_41_mf, t.a1_case20_42_percent);
+      const chkB1 = document.getElementById("rebu-brake-check-b1-" + idx);
+      if (chkB1) chkB1.innerHTML = buildRebuBrakeCheckHtml(t.b1_case19_4_mass, t.b1_case20_41_mf, t.b1_case20_42_percent);
       saveState();
     }
 
@@ -4224,6 +4355,7 @@
       appState.trains.forEach((rawTrain, idx) => {
         const t = normalizeTrainCase1(rawTrain);
         const card = document.createElement("div");
+        card.id = "rebu-card-" + idx;
         card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-4";
 
         const showCase9 = Boolean(t.case9_active || (t.case9_vmax && t.case9_vmax.trim() !== ""));
@@ -4323,11 +4455,11 @@
             '<div class="grid grid-cols-2 gap-1.5">' +
               '<div>' +
                 '<label class="block text-[10px] font-bold uppercase text-slate-400">[5] De</label>' +
-                '<input type="text" value="' + escapeHtml(t.case5_from) + '" placeholder="Départ" onchange="updateTrain(' + idx + ', \'case5_from\', this.value); renderTrainBulletins();" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono uppercase text-white" />' +
+                '<input type="text" list="stations-datalist" value="' + escapeHtml(t.case5_from) + '" placeholder="Départ" onchange="updateTrain(' + idx + ', \'case5_from\', this.value); renderTrainBulletins();" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono uppercase text-white" />' +
               '</div>' +
               '<div>' +
                 '<label class="block text-[10px] font-bold uppercase text-slate-400">[6] Vers</label>' +
-                '<input type="text" value="' + escapeHtml(t.case6_to) + '" placeholder="Arrivée" onchange="updateTrain(' + idx + ', \'case6_to\', this.value); renderTrainBulletins();" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono uppercase text-white" />' +
+                '<input type="text" list="stations-datalist" value="' + escapeHtml(t.case6_to) + '" placeholder="Arrivée" onchange="updateTrain(' + idx + ', \'case6_to\', this.value); renderTrainBulletins();" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono uppercase text-white" />' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -4394,6 +4526,7 @@
               '<div><label class="block text-[10px] text-emerald-400 font-bold">[20.41] Mf (t)</label><input type="number" value="' + escapeHtml(t.a1_case20_41_mf) + '" placeholder="Mf" oninput="updateTrain(' + idx + ', \'a1_case20_41_mf\', this.value)" class="w-full bg-slate-900 border border-emerald-600/60 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-emerald-300" /></div>' +
               '<div><label class="block text-[10px] text-emerald-400 font-bold">[20.42] % Frein</label><input type="number" value="' + escapeHtml(t.a1_case20_42_percent) + '" placeholder="%" oninput="updateTrain(' + idx + ', \'a1_case20_42_percent\', this.value)" class="w-full bg-slate-900 border border-emerald-600/60 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-emerald-300" /></div>' +
             '</div>' +
+            '<div id="rebu-brake-check-a1-' + idx + '">' + buildRebuBrakeCheckHtml(t.a1_case19_4_mass, t.a1_case20_41_mf, t.a1_case20_42_percent) + '</div>' +
           '</div>' +
 
           '<div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">' +
@@ -4416,6 +4549,7 @@
                   '<div><label class="block text-[10px] text-indigo-300 font-bold">[20.41 b.1] Mf</label><input type="number" value="' + escapeHtml(t.b1_case20_41_mf) + '" oninput="updateTrain(' + idx + ', \'b1_case20_41_mf\', this.value)" class="w-full bg-slate-900 border border-indigo-500/50 rounded-lg px-2 py-1.5 text-xs font-mono text-indigo-200" /></div>' +
                   '<div><label class="block text-[10px] text-indigo-300 font-bold">[20.42 b.1] %</label><input type="number" value="' + escapeHtml(t.b1_case20_42_percent) + '" oninput="updateTrain(' + idx + ', \'b1_case20_42_percent\', this.value)" class="w-full bg-slate-900 border border-indigo-500/50 rounded-lg px-2 py-1.5 text-xs font-mono text-indigo-200" /></div>' +
                 '</div>' +
+                '<div id="rebu-brake-check-b1-' + idx + '">' + buildRebuBrakeCheckHtml(t.b1_case19_4_mass, t.b1_case20_41_mf, t.b1_case20_42_percent) + '</div>' +
               '</div>'
             ) : "") +
           '</div>' +
@@ -6396,6 +6530,7 @@
       if (!confirm("Supprimer la gare \"" + name + "\" (" + code + ") ?")) return;
       delete appState.stations[code];
       if (editingStationOriginalCode === code) cancelStationEdit();
+      refreshStationsDatalist();
       renderStationsList();
       saveState();
       showStatus("Gare \"" + name + "\" (" + code + ") supprim\u00e9e.");
@@ -8045,8 +8180,40 @@
       saveState();
     }
 
+    function getRealtimeNextBracketInfo(overrunMin) {
+      const m = Math.max(0, Math.round(Number(overrunMin) || 0));
+      if (m <= 75) return "Palier suivant : +76 min (50 \u20ac brut)";
+      if (m <= 90) return "Palier suivant : +91 min (60 \u20ac brut)";
+      if (m <= 105) return "Palier suivant : +106 min (70 \u20ac brut)";
+      if (m <= 120) return "Palier suivant : +121 min (80 \u20ac brut)";
+      return "Palier maximum R\u00e9gime B atteint (80 \u20ac brut)";
+    }
+
+    function updateRealtimeOverrunBanner(metrics) {
+      const rtBanner = document.getElementById("realtime-overrun-banner");
+      if (!rtBanner) return;
+      const m = metrics || evaluatePrestationMetrics(appState);
+      const overrun = (m && m.realtimeRegimeB) ? m.realtimeRegimeB.overrunMin : 0;
+      const bonus = (m && m.realtimeRegimeB) ? m.realtimeRegimeB.amountBrut : 0;
+      if (overrun >= 61 && bonus > 0) {
+        rtBanner.innerHTML =
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div>' +
+              '<strong>&#9201; D&eacute;passement Real-Time (+' + overrun + ' min) : +' + bonus + ' &euro; brut (R&eacute;gime B)</strong>' +
+              '<div class="text-[10px] text-sky-200/90 mt-0.5">' + escapeHtml(getRealtimeNextBracketInfo(overrun)) + '</div>' +
+            '</div>' +
+            '<button type="button" onclick="switchMobileTab(\'calc\')" class="px-2 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-[10px] shrink-0">Voir Calculs &rarr;</button>' +
+          '</div>';
+        rtBanner.classList.remove("hidden");
+      } else {
+        rtBanner.classList.add("hidden");
+        rtBanner.innerHTML = "";
+      }
+    }
+
     function renderPayrollAndMonthlySummary() {
       const m = evaluatePrestationMetrics(appState);
+      updateRealtimeOverrunBanner(m);
 
       const sheetBadge = document.getElementById("sheet-hours-badge");
       if (sheetBadge) {
@@ -8117,6 +8284,12 @@
                 '</span>'
               : '') +
           '</div>' +
+          (m.realtimeRegimeB.overrunMin >= 61 && m.realtimeRegimeB.amountBrut > 0
+            ? '<div class="rounded-xl bg-sky-950/60 border border-sky-500/60 px-2.5 py-2 text-[11px] text-sky-100 mt-1">' +
+                '<strong>&#9201; Seuil Real-Time atteint (+' + m.realtimeRegimeB.overrunMin + ' min) : +' + m.realtimeRegimeB.amountBrut + ' &euro; brut (R&eacute;gime B)</strong>' +
+                '<div class="text-[10px] text-sky-200/90 mt-0.5">' + escapeHtml(getRealtimeNextBracketInfo(m.realtimeRegimeB.overrunMin)) + '</div>' +
+              '</div>'
+            : '') +
           ((m.decoucher.mode === "retour_lit2" || m.decoucher.mode === "lit_2_meme_jour")
             ? '<div class="pt-1">' + buildDecoucherPickerHtml() + '</div>'
             : '');
@@ -8276,12 +8449,36 @@
 
     function renderSavedDaysList() {
       const container = document.getElementById("saved-days-list");
+      if (!container) return;
       container.innerHTML = "";
       if (!historyEntries || historyEntries.length === 0) {
         container.innerHTML = '<div class="text-xs text-slate-500">Aucune archive enregistr&eacute;e.</div>';
         return;
       }
-      historyEntries.forEach((item, idx) => {
+      const searchEl = document.getElementById("history-search-input");
+      const query = normStr(searchEl ? searchEl.value : "");
+
+      const indexedEntries = historyEntries.map((item, idx) => ({ item, idx })).filter(({ item }) => {
+        if (!query) return true;
+        const st = item && item.state ? item.state : {};
+        const trainNos = Array.isArray(st.trains) ? st.trains.map(t => t && t.case3_trainNo ? t.case3_trainNo : "").join(" ") : "";
+        const actTrainNos = Array.isArray(st.activities) ? st.activities.map(a => a && a.trainNo ? a.trainNo : "").join(" ") : "";
+        const haystack = normStr([
+          formatToDDMMYYYY(st.serviceDate || ""),
+          st.serviceNumber || "",
+          st.driverName || "",
+          trainNos,
+          actTrainNos
+        ].join(" "));
+        return haystack.includes(query);
+      });
+
+      if (indexedEntries.length === 0) {
+        container.innerHTML = '<div class="text-xs text-slate-500">Aucune archive ne correspond &agrave; cette recherche.</div>';
+        return;
+      }
+
+      indexedEntries.forEach(({ item, idx }) => {
         const div = document.createElement("div");
         div.className = "bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs";
         const nbDocs = (item.state && item.state.otherDocs && item.state.otherDocs.length) || 0;
@@ -8970,12 +9167,18 @@ function renderTable() {
   const tbody = document.getElementById('scheduleBody');
   const m = parseInt(document.getElementById('monthSelect').value, 10);
   const y = parseInt(document.getElementById('yearInput').value, 10);
+  const nowDate = new Date();
+  const isCurrentMonthView = (nowDate.getFullYear() === y && (nowDate.getMonth() + 1) === m);
+  const todayDayNum = nowDate.getDate();
 
   tbody.innerHTML = scheduleData.map((r, idx) => {
     const dow = getDayOfWeek(y, m, r.day);
-    const dayLabel = String(r.day).padStart(2, '0') + ' (' + DAY_NAMES[dow] + ')';
+    const isTodayRow = isCurrentMonthView && (r.day === todayDayNum);
+    const dayLabel = String(r.day).padStart(2, '0') + ' (' + DAY_NAMES[dow] + ')' +
+      (isTodayRow ? ' <span class="badge b-warn" style="padding:1px 4px; font-size:0.62rem;">Auj.</span>' : '');
     const codeNorm = String(r.code || '-').trim();
-    const rowClass = isWorkedCode(codeNorm) ? 'row-bvts' : (codeNorm === 'RX' ? 'row-rx' : (codeNorm === 'OO' ? 'row-oo' : ''));
+    const baseRowClass = isWorkedCode(codeNorm) ? 'row-bvts' : (codeNorm === 'RX' ? 'row-rx' : (codeNorm === 'OO' ? 'row-oo' : ''));
+    const rowClass = (baseRowClass + (isTodayRow ? ' row-today' : '')).trim();
     const selectCodes = (codeNorm && !CODES.includes(codeNorm)) ? [codeNorm].concat(CODES) : CODES;
     const opts = selectCodes.map(c => '<option value="' + escapeHtml(c) + '" ' + (codeNorm === c ? 'selected' : '') + '>' + escapeHtml(c) + '</option>').join('') +
       '<option value="__CUSTOM_CODE__">+ Autre code...</option>';
@@ -9034,7 +9237,11 @@ function updateCell(idx, field, val, inputEl) {
   scheduleData[idx][field] = finalVal;
   if (field === 'code') {
     const tr = document.getElementById('row-' + scheduleData[idx].day);
-    if (tr) tr.className = isWorkedCode(val) ? 'row-bvts' : (val === 'RX' ? 'row-rx' : (val === 'OO' ? 'row-oo' : ''));
+    if (tr) {
+      const keepToday = tr.classList.contains('row-today');
+      const baseCls = isWorkedCode(val) ? 'row-bvts' : (val === 'RX' ? 'row-rx' : (val === 'OO' ? 'row-oo' : ''));
+      tr.className = (baseCls + (keepToday ? ' row-today' : '')).trim();
+    }
   }
   recalculateAll();
   saveStateToLocal(true);
