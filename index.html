@@ -296,6 +296,24 @@
     .vigie-scope tr.row-oo { background: rgba(59, 130, 246, 0.12); }
     .vigie-scope tr.row-anomaly { background: rgba(239, 68, 68, 0.22) !important; }
     .vigie-scope tr.hidden-row { display: none !important; }
+    .vigie-scope #tabPanel-4 table th:first-child,
+    .vigie-scope #tabPanel-4 table td:first-child {
+      position: sticky;
+      left: 0;
+      box-shadow: inset -1px 0 0 var(--border);
+    }
+    .vigie-scope #tabPanel-4 table th:first-child {
+      z-index: 4;
+      background: #0b1120;
+    }
+    .vigie-scope #tabPanel-4 table td:first-child {
+      z-index: 1;
+      background: #1e293b;
+    }
+    .vigie-scope #tabPanel-4 tr.row-bvts td:first-child { background: #2f3237; }
+    .vigie-scope #tabPanel-4 tr.row-rx td:first-child { background: #332c44; }
+    .vigie-scope #tabPanel-4 tr.row-oo td:first-child { background: #213451; }
+    .vigie-scope #tabPanel-4 tr.row-anomaly td:first-child { background: #4c2f3d !important; }
     .vigie-scope td input, .vigie-scope td select {
       padding: 4px 5px;
       font-size: 0.78rem;
@@ -681,10 +699,10 @@
     </div>
   </header>
 
-  <!-- Banniere de notification -->
-  <div id="status-bar" class="no-print hidden bg-indigo-950 border-b border-indigo-700 px-4 py-2 text-xs text-indigo-200 flex items-center justify-between">
-    <span id="status-text">Pr&ecirc;t.</span>
-    <button onclick="hideStatus()" class="text-indigo-400 font-bold pl-3">&times;</button>
+  <!-- Banniere de notification flottante (toujours visible au-dessus des onglets du bas) -->
+  <div id="status-bar" style="z-index: 1500; bottom: calc(74px + env(safe-area-inset-bottom, 0px));" class="no-print hidden fixed left-3 right-3 max-w-md mx-auto bg-indigo-950/95 backdrop-blur border border-indigo-500/70 rounded-xl shadow-2xl px-3.5 py-2.5 text-xs text-indigo-100 flex items-center justify-between gap-2">
+    <span id="status-text" class="leading-snug">Pr&ecirc;t.</span>
+    <button type="button" onclick="hideStatus()" class="text-indigo-300 hover:text-white font-bold text-base leading-none pl-2 shrink-0" title="Fermer">&times;</button>
   </div>
 
   <!-- CONTENU PRINCIPAL RAILSYNTHESE -->
@@ -727,7 +745,7 @@
         </div>
         <div>
           <label class="block text-[10px] font-semibold uppercase text-slate-400 mb-1">Dur&eacute;e Fiche</label>
-          <input type="text" id="service-expected-duration" placeholder="HH:MM" oninput="syncHeader(); checkServiceDuration();" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none" />
+          <input type="text" inputmode="numeric" id="service-expected-duration" placeholder="HH:MM" oninput="syncHeader(); checkServiceDuration();" onchange="normalizeQuickTimeInput(this, true); syncHeader(); checkServiceDuration();" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none" />
         </div>
       </div>
 
@@ -776,11 +794,11 @@
             <div class="grid grid-cols-3 gap-2">
               <div>
                 <label class="block text-[9px] text-slate-400 mb-0.5 truncate">D&eacute;but Fiche</label>
-                <input type="text" id="sheet-start-time" placeholder="Auto" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />
+                <input type="text" inputmode="numeric" id="sheet-start-time" placeholder="Auto" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, false); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />
               </div>
               <div>
                 <label class="block text-[9px] text-slate-400 mb-0.5 truncate">Fin Fiche</label>
-                <input type="text" id="sheet-end-time" placeholder="Auto" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />
+                <input type="text" inputmode="numeric" id="sheet-end-time" placeholder="Auto" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, false); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />
               </div>
               <div>
                 <label class="block text-[9px] text-sky-400 mb-0.5 truncate">Real-Time (min)</label>
@@ -815,11 +833,11 @@
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[10px] text-slate-400 mb-0.5">D&eacute;but initial</label>
-                <input type="text" id="initially-planned-start" placeholder="HH:MM" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:border-amber-500 focus:outline-none" />
+                <input type="text" inputmode="numeric" id="initially-planned-start" placeholder="HH:MM" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, false); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:border-amber-500 focus:outline-none" />
               </div>
               <div>
                 <label class="block text-[10px] text-slate-400 mb-0.5">Fin initiale</label>
-                <input type="text" id="initially-planned-end" placeholder="HH:MM" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:border-amber-500 focus:outline-none" />
+                <input type="text" inputmode="numeric" id="initially-planned-end" placeholder="HH:MM" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, false); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:border-amber-500 focus:outline-none" />
               </div>
             </div>
           </div>
@@ -847,15 +865,15 @@
                 <div class="grid grid-cols-3 gap-2">
                   <div>
                     <label class="block text-[9px] text-slate-400 mb-0.5 truncate">D&eacute;but 2e</label>
-                    <input type="text" id="second-prestation-start" placeholder="HH:MM" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white" />
+                    <input type="text" inputmode="numeric" id="second-prestation-start" placeholder="HH:MM" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, false); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white" />
                   </div>
                   <div>
                     <label class="block text-[9px] text-slate-400 mb-0.5 truncate">Fin 2e</label>
-                    <input type="text" id="second-prestation-end" placeholder="HH:MM" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white" />
+                    <input type="text" inputmode="numeric" id="second-prestation-end" placeholder="HH:MM" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, false); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white" />
                   </div>
                   <div>
                     <label class="block text-[9px] text-slate-400 mb-0.5 truncate">Dur&eacute;e 2e</label>
-                    <input type="text" id="second-prestation-duration" placeholder="HH:MM" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-emerald-300" />
+                    <input type="text" inputmode="numeric" id="second-prestation-duration" placeholder="HH:MM" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, true); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-emerald-300" />
                   </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
@@ -878,7 +896,7 @@
                 </div>
                 <div>
                   <label class="block text-[10px] text-slate-400 mb-0.5 truncate">Repos h&ocirc;tel (HH:MM)</label>
-                  <input type="text" id="decoucher-rest-hours" placeholder="Ex: 10:30" oninput="syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:border-sky-400 focus:outline-none" />
+                  <input type="text" inputmode="numeric" id="decoucher-rest-hours" placeholder="Ex: 10:30" oninput="syncPayrollOptions()" onchange="normalizeQuickTimeInput(this, true); syncPayrollOptions()" class="w-full min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:border-sky-400 focus:outline-none" />
                 </div>
               </div>
 
@@ -2477,14 +2495,36 @@
       }
     }
 
+    let statusHideTimer = null;
+
     function showStatus(msg) {
       const bar = document.getElementById("status-bar");
+      if (!bar) return;
       document.getElementById("status-text").textContent = msg;
       bar.classList.remove("hidden");
+      if (statusHideTimer) {
+        clearTimeout(statusHideTimer);
+        statusHideTimer = null;
+      }
+      const txt = String(msg || "");
+      let delayMs = 4500;
+      if (/\.\.\.\s*$|en cours/i.test(txt)) {
+        delayMs = 12000;
+      } else if (/erreur|attention|impossible|invalide/i.test(txt)) {
+        delayMs = 6500;
+      }
+      statusHideTimer = setTimeout(() => {
+        hideStatus();
+      }, delayMs);
     }
 
     function hideStatus() {
-      document.getElementById("status-bar").classList.add("hidden");
+      if (statusHideTimer) {
+        clearTimeout(statusHideTimer);
+        statusHideTimer = null;
+      }
+      const bar = document.getElementById("status-bar");
+      if (bar) bar.classList.add("hidden");
     }
 
     function togglePrestationCalcOptions(forceOpen) {
@@ -2998,7 +3038,34 @@
       if (modal) modal.scrollTop = 0;
     }
 
-    function formatActivityContextRow(act, positionLabel, directionArrow) {
+    function jumpToActivityInModal(targetIdx) {
+      if (targetIdx < 0 || targetIdx >= appState.activities.length) return;
+      const modal = document.getElementById("activity-editor-modal");
+      if (modal && document.activeElement && modal.contains(document.activeElement) && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
+      expandedActivityIdx = targetIdx;
+      renderServiceActivities();
+      if (modal) modal.scrollTop = 0;
+    }
+
+    function stampActivityRealTimeNow(idx, field) {
+      const act = appState.activities[idx];
+      if (!act) return;
+      if (field === "realEndTime" && String(act.type || "").toUpperCase() === "LEASE") return;
+      const now = new Date();
+      const nowStr = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+      const inputId = field === "realStartTime" ? "act-modal-real-start-input" : "act-modal-real-end-input";
+      const inputEl = document.getElementById(inputId);
+      if (inputEl) {
+        inputEl.dataset.prevTime = act[field] || inputEl.value || "";
+        inputEl.value = nowStr;
+      }
+      act[field] = nowStr;
+      handleActivityTimeCommit(idx, field, inputEl);
+    }
+
+    function formatActivityContextRow(act, positionLabel, directionArrow, targetIdx) {
       if (!act) {
         const emptyText = directionArrow === "up" ? "D&eacute;but de la prestation (aucune t&acirc;che au-dessus)" : "Fin de la prestation (aucune t&acirc;che en dessous)";
         return '<div class="px-3.5 py-2 bg-slate-950/90 text-[11px] font-mono text-slate-500 italic flex items-center justify-between gap-2">' +
@@ -3014,7 +3081,13 @@
         : "";
       const tagColor = directionArrow === "up" ? "text-amber-300/90" : "text-sky-300/90";
       const arrowChar = directionArrow === "up" ? "&#9650;" : "&#9660;";
-      return '<div class="px-3.5 py-2 bg-slate-950/95 flex items-center justify-between gap-2 font-mono text-[11px]">' +
+      const clickableAttr = (typeof targetIdx === "number")
+        ? ' onclick="jumpToActivityInModal(' + targetIdx + ')" role="button" tabindex="0" title="Ouvrir cette tâche"'
+        : '';
+      const clickableCls = (typeof targetIdx === "number")
+        ? ' cursor-pointer hover:bg-slate-900 active:bg-slate-800 transition select-none'
+        : '';
+      return '<div' + clickableAttr + ' class="px-3.5 py-2 bg-slate-950/95 flex items-center justify-between gap-2 font-mono text-[11px]' + clickableCls + '">' +
         '<div class="flex items-center gap-1.5 min-w-0">' +
           '<span class="' + tagColor + ' font-bold shrink-0">' + arrowChar + ' ' + positionLabel + ' :</span>' +
           '<span class="font-bold truncate ' + (isLeg ? "text-amber-400" : "text-emerald-400") + '">' + escapeHtml(line) + '</span>' +
@@ -3080,8 +3153,8 @@
           '</div>'
         : "";
 
-      const prevBannerHtml = formatActivityContextRow(prevAct, "Avant", "up");
-      const nextBannerHtml = formatActivityContextRow(nextAct, "Apr&egrave;s", "down");
+      const prevBannerHtml = formatActivityContextRow(prevAct, "Avant", "up", idx > 0 ? idx - 1 : null);
+      const nextBannerHtml = formatActivityContextRow(nextAct, "Apr&egrave;s", "down", idx < totalActs - 1 ? idx + 1 : null);
       const canMoveUp = idx > 0;
       const canMoveDown = idx < totalActs - 1;
 
@@ -3116,23 +3189,29 @@
 
           '<div class="grid grid-cols-2 gap-2.5">' +
             '<div>' +
-              '<label class="act-zoom-label block font-bold text-sky-400 mb-1" style="font-size:' + labelPx + 'px;">D&eacute;but r&eacute;el</label>' +
-              '<input id="act-modal-real-start-input" type="text" value="' + escapeHtml(act.realStartTime || "") + '" data-prev-time="' + escapeHtml(act.realStartTime || "") + '" placeholder="HH:MM" onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'realStartTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'realStartTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
+              '<div class="flex items-center justify-between gap-1 mb-1">' +
+                '<label class="act-zoom-label block font-bold text-sky-400" style="font-size:' + labelPx + 'px;">D&eacute;but r&eacute;el</label>' +
+                '<button type="button" onclick="stampActivityRealTimeNow(' + idx + ', \'realStartTime\')" class="px-1.5 py-0.5 rounded bg-sky-500/20 active:bg-sky-500/40 border border-sky-500/40 text-[10px] font-bold text-sky-300 shrink-0" title="Pointer l&rsquo;heure actuelle">Maintenant</button>' +
+              '</div>' +
+              '<input id="act-modal-real-start-input" type="text" inputmode="numeric" value="' + escapeHtml(act.realStartTime || "") + '" data-prev-time="' + escapeHtml(act.realStartTime || "") + '" placeholder="HH:MM" onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'realStartTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'realStartTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
             '</div>' +
             '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
-              '<label class="act-zoom-label block font-bold text-sky-400 mb-1" style="font-size:' + labelPx + 'px;">Fin r&eacute;elle</label>' +
-              '<input id="act-modal-real-end-input" type="text" value="' + escapeHtml(act.realEndTime || "") + '" data-prev-time="' + escapeHtml(act.realEndTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'realEndTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'realEndTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
+              '<div class="flex items-center justify-between gap-1 mb-1">' +
+                '<label class="act-zoom-label block font-bold text-sky-400" style="font-size:' + labelPx + 'px;">Fin r&eacute;elle</label>' +
+                (act.type === "LEASE" ? '' : '<button type="button" onclick="stampActivityRealTimeNow(' + idx + ', \'realEndTime\')" class="px-1.5 py-0.5 rounded bg-sky-500/20 active:bg-sky-500/40 border border-sky-500/40 text-[10px] font-bold text-sky-300 shrink-0" title="Pointer l&rsquo;heure actuelle">Maintenant</button>') +
+              '</div>' +
+              '<input id="act-modal-real-end-input" type="text" inputmode="numeric" value="' + escapeHtml(act.realEndTime || "") + '" data-prev-time="' + escapeHtml(act.realEndTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'realEndTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'realEndTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border-2 border-sky-500/50 focus:border-sky-400 rounded-xl px-3 py-2 font-mono font-bold text-sky-200 focus:outline-none" />' +
             '</div>' +
           '</div>' +
 
           '<div class="grid grid-cols-2 gap-2.5">' +
             '<div>' +
               '<label class="act-zoom-label block font-semibold text-emerald-400/90 mb-1" style="font-size:' + labelPx + 'px;">D&eacute;but planifi&eacute;</label>' +
-              '<input id="act-modal-start-input" type="text" value="' + escapeHtml(act.startTime || "") + '" data-prev-time="' + escapeHtml(act.startTime || "") + '" placeholder="HH:MM" onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'startTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'startTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
+              '<input id="act-modal-start-input" type="text" inputmode="numeric" value="' + escapeHtml(act.startTime || "") + '" data-prev-time="' + escapeHtml(act.startTime || "") + '" placeholder="HH:MM" onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'startTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'startTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
             '</div>' +
             '<div class="' + (act.type === "LEASE" ? "opacity-40" : "") + '">' +
               '<label class="act-zoom-label block font-semibold text-emerald-400/90 mb-1" style="font-size:' + labelPx + 'px;">Fin planifi&eacute;e</label>' +
-              '<input id="act-modal-end-input" type="text" value="' + escapeHtml(act.endTime || "") + '" data-prev-time="' + escapeHtml(act.endTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'endTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'endTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
+              '<input id="act-modal-end-input" type="text" inputmode="numeric" value="' + escapeHtml(act.endTime || "") + '" data-prev-time="' + escapeHtml(act.endTime || "") + '" placeholder="' + (act.type === "LEASE" ? "-" : "HH:MM") + '" ' + (act.type === "LEASE" ? "disabled" : "") + ' onfocus="this.dataset.prevTime=this.value" oninput="updateActivity(' + idx + ', \'endTime\', this.value)" onchange="handleActivityTimeCommit(' + idx + ', \'endTime\', this)" style="font-size:' + fieldPx + 'px;" class="act-zoom-field w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none" />' +
             '</div>' +
           '</div>' +
 
@@ -3240,14 +3319,32 @@
 
     function parseFlexibleTimeToMin(timeStr) {
       if (!timeStr) return null;
-      const m = String(timeStr).trim().match(/^(\d{1,2})[:hH.](\d{2})$/);
-      if (!m) return null;
-      let hh = parseInt(m[1], 10);
-      const mm = parseInt(m[2], 10);
+      const clean = String(timeStr).trim();
+      let hh = NaN, mm = NaN;
+      const m = clean.match(/^(\d{1,2})[:hH.](\d{2})$/);
+      if (m) {
+        hh = parseInt(m[1], 10);
+        mm = parseInt(m[2], 10);
+      } else {
+        const d = clean.match(/^(\d{3,4})$/);
+        if (!d) return null;
+        const digits = d[1];
+        hh = parseInt(digits.slice(0, digits.length - 2), 10);
+        mm = parseInt(digits.slice(-2), 10);
+      }
       if (isNaN(hh) || isNaN(mm) || hh < 0 || mm < 0 || mm > 59) return null;
       if (hh === 24 && mm === 0) hh = 0;
       if (hh > 23) return null;
       return hh * 60 + mm;
+    }
+
+    function normalizeQuickTimeInput(el, isDuration) {
+      if (!el) return;
+      const raw = String(el.value || "").trim();
+      if (!raw) return;
+      const mins = isDuration ? parseHHMMToMinutes(raw) : parseFlexibleTimeToMin(raw);
+      if (mins === null) return;
+      el.value = isDuration ? formatMinutesToHHMM(mins) : formatClockFromMinutes(mins);
     }
 
     function signedCircularDiffMinutes(minA, minB) {
@@ -3456,7 +3553,7 @@
           const nextBannerEl = document.getElementById("act-modal-next-banner");
           if (nextBannerEl && expandedActivityIdx === idx) {
             const nextAct = idx < appState.activities.length - 1 ? appState.activities[idx + 1] : null;
-            nextBannerEl.innerHTML = formatActivityContextRow(nextAct, "Apr&egrave;s", "down");
+            nextBannerEl.innerHTML = formatActivityContextRow(nextAct, "Apr&egrave;s", "down", nextAct ? idx + 1 : null);
           }
 
           const noticeEl = document.getElementById("act-modal-cascade-notice");
@@ -3524,7 +3621,7 @@
       const nextBannerEl = document.getElementById("act-modal-next-banner");
       if (nextBannerEl && expandedActivityIdx === idx) {
         const nextAct = idx < appState.activities.length - 1 ? appState.activities[idx + 1] : null;
-        nextBannerEl.innerHTML = formatActivityContextRow(nextAct, "Apr&egrave;s", "down");
+        nextBannerEl.innerHTML = formatActivityContextRow(nextAct, "Apr&egrave;s", "down", nextAct ? idx + 1 : null);
       }
 
       const noticeEl = document.getElementById("act-modal-cascade-notice");
@@ -6796,10 +6893,19 @@
 
     function parseHHMMToMinutes(timeStr) {
       if (!timeStr) return null;
-      const m = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})$/);
-      if (!m) return null;
-      const hh = parseInt(m[1], 10);
-      const mm = parseInt(m[2], 10);
+      const clean = String(timeStr).trim();
+      let hh = NaN, mm = NaN;
+      const m = clean.match(/^(\d{1,2})[:hH.](\d{2})$/);
+      if (m) {
+        hh = parseInt(m[1], 10);
+        mm = parseInt(m[2], 10);
+      } else {
+        const d = clean.match(/^(\d{3,4})$/);
+        if (!d) return null;
+        const digits = d[1];
+        hh = parseInt(digits.slice(0, digits.length - 2), 10);
+        mm = parseInt(digits.slice(-2), 10);
+      }
       if (isNaN(hh) || isNaN(mm) || hh < 0 || hh > 29 || mm < 0 || mm > 59) return null;
       return hh * 60 + mm;
     }
@@ -8654,11 +8760,20 @@ function checkDriverMatch() {
 // 6. Fonctions utilitaires de temps et dates
 function parseTimeToMin(str) {
   if (!str || typeof str !== 'string') return null;
-  const match = str.trim().match(/^(\d{1,2})[:hH.](\d{2})$/);
-  if (!match) return null;
-  const h = parseInt(match[1], 10);
-  const m = parseInt(match[2], 10);
-  if (h < 0 || h > 29 || m < 0 || m > 59) return null;
+  const clean = str.trim();
+  let h = NaN, m = NaN;
+  const match = clean.match(/^(\d{1,2})[:hH.](\d{2})$/);
+  if (match) {
+    h = parseInt(match[1], 10);
+    m = parseInt(match[2], 10);
+  } else {
+    const digitsMatch = clean.match(/^(\d{3,4})$/);
+    if (!digitsMatch) return null;
+    const digits = digitsMatch[1];
+    h = parseInt(digits.slice(0, digits.length - 2), 10);
+    m = parseInt(digits.slice(-2), 10);
+  }
+  if (isNaN(h) || isNaN(m) || h < 0 || h > 29 || m < 0 || m > 59) return null;
   return h * 60 + m;
 }
 
@@ -8868,8 +8983,8 @@ function renderTable() {
     return '<tr id="row-' + r.day + '" class="' + rowClass + '">' +
       '<td style="font-weight:700;">' + dayLabel + '</td>' +
       '<td><select onchange="handleVigieCodeChange(' + idx + ', this.value)">' + opts + '</select></td>' +
-      '<td><input class="time-input" type="text" value="' + (r.start || '') + '" placeholder="HH:MM" onchange="updateCell(' + idx + ', \'start\', this.value)"></td>' +
-      '<td><input class="time-input" type="text" value="' + (r.end || '') + '" placeholder="HH:MM" onchange="updateCell(' + idx + ', \'end\', this.value)"></td>' +
+      '<td><input class="time-input" type="text" inputmode="numeric" value="' + (r.start || '') + '" placeholder="HH:MM" onchange="updateCell(' + idx + ', \'start\', this.value, this)"></td>' +
+      '<td><input class="time-input" type="text" inputmode="numeric" value="' + (r.end || '') + '" placeholder="HH:MM" onchange="updateCell(' + idx + ', \'end\', this.value, this)"></td>' +
       '<td><select onchange="updateCell(' + idx + ', \'lit\', this.value)">' +
         '<option value="none" ' + (r.lit === 'none' ? 'selected' : '') + '>-</option>' +
         '<option value="aller" ' + (r.lit === 'aller' ? 'selected' : '') + '>🛏️ 1er Lit (Aller)</option>' +
@@ -8878,7 +8993,7 @@ function renderTable() {
         '<option value="retour_long" ' + (r.lit === 'retour_long' ? 'selected' : '') + '>🛏️ 2e Lit (Long >24h)</option>' +
         '<option value="2" ' + (r.lit === '2' ? 'selected' : '') + '>🛏️² Lit 2 (Même j. Court)</option>' +
       '</select></td>' +
-      '<td><input class="time-input" type="text" value="' + (r.start2 ? r.start2 + '-' + r.end2 : '') + '" placeholder="HH:MM-HH:MM" onchange="updateSecondShift(' + idx + ', this.value)"></td>' +
+      '<td><input class="time-input" type="text" value="' + (r.start2 ? r.start2 + '-' + r.end2 : '') + '" placeholder="HH:MM-HH:MM" onchange="updateSecondShift(' + idx + ', this.value, this)"></td>' +
       '<td><input class="num-input" type="number" min="0" value="' + (r.trajetMin || 0) + '" onchange="updateCell(' + idx + ', \'trajetMin\', parseInt(this.value||0,10))"></td>' +
       
       '<td id="cell-dur-' + r.day + '">-</td>' +
@@ -8903,12 +9018,20 @@ function handleVigieCodeChange(idx, val) {
   updateCell(idx, 'code', val);
 }
 
-function updateCell(idx, field, val) {
-  if ((field === 'start' || field === 'end') && !scheduleData[idx].plannedStart && !scheduleData[idx].plannedEnd) {
-    scheduleData[idx].plannedStart = scheduleData[idx].start || val;
-    scheduleData[idx].plannedEnd = scheduleData[idx].end || val;
+function updateCell(idx, field, val, inputEl) {
+  let finalVal = val;
+  if (field === 'start' || field === 'end') {
+    const mins = parseTimeToMin(String(val || ''));
+    if (mins !== null) {
+      finalVal = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+      if (inputEl && inputEl.value !== finalVal) inputEl.value = finalVal;
+    }
   }
-  scheduleData[idx][field] = val;
+  if ((field === 'start' || field === 'end') && !scheduleData[idx].plannedStart && !scheduleData[idx].plannedEnd) {
+    scheduleData[idx].plannedStart = scheduleData[idx].start || finalVal;
+    scheduleData[idx].plannedEnd = scheduleData[idx].end || finalVal;
+  }
+  scheduleData[idx][field] = finalVal;
   if (field === 'code') {
     const tr = document.getElementById('row-' + scheduleData[idx].day);
     if (tr) tr.className = isWorkedCode(val) ? 'row-bvts' : (val === 'RX' ? 'row-rx' : (val === 'OO' ? 'row-oo' : ''));
@@ -8917,11 +9040,18 @@ function updateCell(idx, field, val) {
   saveStateToLocal(true);
 }
 
-function updateSecondShift(idx, val) {
+function updateSecondShift(idx, val, inputEl) {
   const parts = (val || '').split('-');
   if (parts.length === 2) {
-    scheduleData[idx].start2 = parts[0].trim();
-    scheduleData[idx].end2 = parts[1].trim();
+    const normPart = (s) => {
+      const mins = parseTimeToMin(String(s || ''));
+      return mins !== null ? (String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')) : String(s || '').trim();
+    };
+    scheduleData[idx].start2 = normPart(parts[0]);
+    scheduleData[idx].end2 = normPart(parts[1]);
+    if (inputEl && scheduleData[idx].start2 && scheduleData[idx].end2) {
+      inputEl.value = scheduleData[idx].start2 + '-' + scheduleData[idx].end2;
+    }
   } else {
     scheduleData[idx].start2 = '';
     scheduleData[idx].end2 = '';
